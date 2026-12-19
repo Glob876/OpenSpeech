@@ -85,6 +85,12 @@ Expected contents of `<path_to_espeak-ng_dir>`:
 - **Piper runtime, downloaded Hugging Face models (`hf_models/`), and extracted eSpeak NG bundle (`espeak-ng/`)**:
   - Linux: `$XDG_DATA_HOME/openspeech/` (default: `~/.local/share/openspeech/`)
   - Windows: `%LOCALAPPDATA%\openspeech\` (fallback: `%APPDATA%\openspeech\`)
+- **Logs (`openspeech.log`, rotated to `openspeech.old.log` at 5 MB)**:
+  - Linux: `$XDG_STATE_HOME/openspeech/logs/` (default: `~/.local/state/openspeech/logs/`)
+  - Windows: `%LOCALAPPDATA%\openspeech\logs\` (fallback: `%APPDATA%\openspeech\logs\`)
+  - macOS: `~/Library/Logs/OpenSpeech/`
+
+Use the **«Папка логов»** button in the bottom status bar to open the log folder in your system file manager.
 
 When downloading your first Hugging Face model, OpenSpeech automatically downloads the Piper TTS binary (`2023.11.14-2`) into the data directory if `piper` is not already available on your system.
 

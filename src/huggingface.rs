@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(not(target_os = "windows"))]
 use tar::Archive;
 
+use crate::logger;
+
 const PIPER_VOICES_CATALOG_URL: &str =
     "https://huggingface.co/rhasspy/piper-voices/raw/main/voices.json";
 #[cfg(not(target_os = "windows"))]
@@ -627,6 +629,12 @@ pub fn delete_installed_model(model_id: &str) -> Result<(), String> {
 pub fn synthesize_with_piper(model: &HfInstalledModel, text: &str) -> Result<Vec<u8>, String> {
     let piper_bin = find_piper_binary()
         .ok_or_else(|| "Движок Piper не установлен. Перекачайте модель из окна Hugging Face.".to_string())?;
+    logger::info(format!(
+        "Запуск Piper TTS: bin={}, model={}, text_bytes={}",
+        piper_bin.display(),
+        model.id,
+        text.len()
+    ));
 
     let unique_suffix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -673,17 +681,25 @@ pub fn synthesize_with_piper(model: &HfInstalledModel, text: &str) -> Result<Vec
     if !output.status.success() {
         let _ = fs::remove_file(&output_wav_path);
         let stderr_text = String::from_utf8_lossy(&output.stderr);
-        return Err(format!("Piper завершился с ошибкой: {}", stderr_text.trim()));
+        let message = format!("Piper завершился с ошибкой: {}", stderr_text.trim());
+        logger::error(&message);
+        return Err(message);
     }
 
-    let wav_bytes = fs::read(&output_wav_path)
-        .map_err(|error| format!("Не удалось прочитать сгенерированный WAV: {error}"))?;
+    let wav_bytes = fs::read(&output_wav_path).map_err(|error| {
+        let message = format!("Не удалось прочитать сгенерированный WAV: {error}");
+        logger::error(&message);
+        message
+    })?;
     let _ = fs::remove_file(&output_wav_path);
 
     if wav_bytes.is_empty() {
-        return Err("Piper вернул пустой аудиофайл".to_string());
+        let message = "Piper вернул пустой аудиофайл".to_string();
+        logger::error(&message);
+        return Err(message);
     }
 
+    logger::info(format!("Piper завершил синтез: {} Б", wav_bytes.len()));
     Ok(wav_bytes)
 }
 

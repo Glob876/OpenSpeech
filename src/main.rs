@@ -3,11 +3,13 @@
 mod audio;
 mod espeak;
 mod huggingface;
+mod logger;
 mod tts;
 
 use std::collections::HashSet;
-use std::fs;
-use std::path::PathBuf;
+use std::fs::{self, File};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::thread;
@@ -15,7 +17,10 @@ use std::thread;
 use chrono::Local;
 use eframe::egui;
 
-use crate::audio::{convert_audio_to_format, AudioFormat, AudioPlayer};
+use crate::audio::{
+    check_ffmpeg_availability, convert_audio_to_format, describe_audio_bytes, AudioFormat,
+    AudioPlayer,
+};
 use crate::huggingface::{
     delete_installed_model, download_hf_model, fetch_piper_voices_catalog, inspect_hf_repo_models,
     list_installed_models, search_hf_tts_repos, HfModelEntry, HfRepoSummary,
@@ -130,12 +135,18 @@ impl OpenSpeechApp {
         favorite_voices.insert("bing:ru-RU-SvetlanaNeural".to_string());
 
         let (audio_player, initial_status, is_error) = match AudioPlayer::try_new() {
-            Ok(player) => (
-                Some(player),
-                "Готово. Выбран голос: Maxim (Бот Максим)".to_string(),
-                false,
-            ),
-            Err(error) => (None, error, true),
+            Ok(player) => {
+                logger::info("Аудиоустройство успешно инициализировано");
+                (
+                    Some(player),
+                    "Готово. Выбран голос: Maxim (Бот Максим)".to_string(),
+                    false,
+                )
+            }
+            Err(error) => {
+                logger::error(format!("Ошибка инициализации аудиоустройства: {error}"));
+                (None, error, true)
+            }
         };
 
         let screenshot_path = std::env::var("OPENSPEECH_SCREENSHOT").ok();
@@ -261,6 +272,12 @@ impl OpenSpeechApp {
         self.worker_rx = Some(rx);
         self.is_synthesizing = true;
         self.set_info(format!("Запрос озвучки ({voice_name})..."));
+        logger::info(format!(
+            "Старт синтеза: provider={}, voice={voice_key} ({voice_name}), chars={}, bytes={}",
+            voice.provider.id(),
+            text_to_speak.chars().count(),
+            text_to_speak.len()
+        ));
 
         let repaint_ctx = ctx.clone();
         thread::spawn(move || {
@@ -437,6 +454,10 @@ impl OpenSpeechApp {
                     match result {
                         Ok(audio_bytes) => {
                             let byte_size = audio_bytes.len();
+                            logger::info(format!(
+                                "Синтез завершён: voice={voice_key}, аудио={}",
+                                describe_audio_bytes(&audio_bytes)
+                            ));
                             self.last_audio = Some(audio_bytes.clone());
                             self.last_audio_voice = voice_name.clone();
                             self.last_synthesized_key = Some((voice_key.clone(), text.clone()));
@@ -607,6 +628,12 @@ impl OpenSpeechApp {
         self.is_saving = true;
         self.set_info(format!("Сохранение в {}...", format.label()));
 
+        logger::info(format!(
+            "Запрос сохранения файла: voice='{voice_name}', format={}, исходное аудио={}",
+            format.label(),
+            describe_audio_bytes(&audio_bytes)
+        ));
+
         let repaint_ctx = ctx.clone();
         thread::spawn(move || {
             let timestamp = Local::now().format("%Y%m%d_%H%M%S");
@@ -623,14 +650,41 @@ impl OpenSpeechApp {
                 .save_file();
 
             let result = match selected_path {
-                None => Ok(None),
-                Some(path) => match convert_audio_to_format(&audio_bytes, format) {
-                    Err(error) => Err(error),
-                    Ok(converted_bytes) => match fs::write(&path, converted_bytes) {
-                        Ok(()) => Ok(Some(path.display().to_string())),
-                        Err(error) => Err(format!("Не удалось сохранить файл: {error}")),
-                    },
-                },
+                None => {
+                    logger::info("Диалог сохранения отменён пользователем");
+                    Ok(None)
+                }
+                Some(raw_path) => {
+                    let final_path = ensure_file_extension(raw_path, extension);
+                    logger::info(format!(
+                        "Выбран путь для сохранения: {}",
+                        final_path.display()
+                    ));
+                    match convert_audio_to_format(&audio_bytes, format) {
+                        Err(error) => {
+                            logger::error(format!("Ошибка конвертации перед сохранением: {error}"));
+                            Err(error)
+                        }
+                        Ok(converted_bytes) => {
+                            match write_audio_file_verified(&final_path, &converted_bytes) {
+                                Ok(written_size) => {
+                                    logger::info(format!(
+                                        "Файл успешно сохранён и проверен: {} ({written_size} Б)",
+                                        final_path.display()
+                                    ));
+                                    Ok(Some(final_path.display().to_string()))
+                                }
+                                Err(error) => {
+                                    logger::error(format!(
+                                        "Ошибка записи файла ({}): {error}",
+                                        final_path.display()
+                                    ));
+                                    Err(error)
+                                }
+                            }
+                        }
+                    }
+                }
             };
 
             let _ = tx.send(result);
@@ -664,12 +718,16 @@ impl OpenSpeechApp {
     }
 
     fn set_info(&mut self, message: impl Into<String>) {
-        self.status_message = message.into();
+        let text = message.into();
+        logger::info(&text);
+        self.status_message = text;
         self.is_error_status = false;
     }
 
     fn set_error(&mut self, message: impl Into<String>) {
-        self.status_message = message.into();
+        let text = message.into();
+        logger::error(&text);
+        self.status_message = text;
         self.is_error_status = true;
     }
 
@@ -741,11 +799,15 @@ impl OpenSpeechApp {
             });
     }
 
-    fn render_status_bar(&self, ctx: &egui::Context) {
+    fn render_status_bar(&mut self, ctx: &egui::Context) {
         let provider_label = self
             .selected_voice()
             .map(|voice| voice.provider.display_name())
             .unwrap_or("Streamlabs (Polly)");
+        let logs_tooltip = logger::log_dir_path()
+            .map(|path| format!("Открыть папку с логами: {}", path.display()))
+            .unwrap_or_else(|| "Открыть папку с логами".to_string());
+        let mut open_logs_clicked = false;
 
         egui::TopBottomPanel::bottom("status_bar")
             .exact_height(30.0)
@@ -765,10 +827,29 @@ impl OpenSpeechApp {
                     ui.colored_label(text_color, &self.status_message);
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .small_button("Папка логов")
+                            .on_hover_text(logs_tooltip)
+                            .clicked()
+                        {
+                            open_logs_clicked = true;
+                        }
+                        ui.separator();
                         ui.weak(format!("Источник: {provider_label} · Ctrl+Enter — озвучить"));
                     });
                 });
             });
+
+        if open_logs_clicked {
+            match logger::open_logs_dir() {
+                Ok(path) => {
+                    self.set_info(format!("Открыта папка логов: {}", path.display()));
+                }
+                Err(error) => {
+                    self.set_error(error);
+                }
+            }
+        }
     }
 
     fn render_voices_sidebar(&mut self, ctx: &egui::Context) {
@@ -1471,6 +1552,7 @@ impl eframe::App for OpenSpeechApp {
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         save_last_text(&self.input_text);
+        logger::info("Завершение работы OpenSpeech");
     }
 }
 
@@ -1720,7 +1802,83 @@ fn apply_theme(ctx: &egui::Context, dark: bool) {
     ctx.set_visuals(visuals);
 }
 
+fn ensure_file_extension(path: PathBuf, expected_extension: &str) -> PathBuf {
+    if path.extension().is_some() {
+        return path;
+    }
+    let mut updated = path;
+    updated.set_extension(expected_extension);
+    updated
+}
+
+fn write_audio_file_verified(path: &Path, bytes: &[u8]) -> Result<u64, String> {
+    if bytes.is_empty() {
+        return Err("Попытка сохранить пустой файл (0 Б) остановлена".to_string());
+    }
+
+    if let Some(parent_dir) = path.parent() {
+        if !parent_dir.as_os_str().is_empty() && !parent_dir.exists() {
+            fs::create_dir_all(parent_dir)
+                .map_err(|error| format!("Не удалось создать папку для файла: {error}"))?;
+        }
+    }
+
+    let mut file = File::create(path)
+        .map_err(|error| format!("Не удалось создать файл: {error}"))?;
+    file.write_all(bytes)
+        .map_err(|error| format!("Не удалось записать данные в файл: {error}"))?;
+    file.flush()
+        .map_err(|error| format!("Не удалось сбросить буфер записи файла: {error}"))?;
+    file.sync_all()
+        .map_err(|error| format!("Не удалось синхронизировать файл на диске: {error}"))?;
+    drop(file);
+
+    let metadata = fs::metadata(path)
+        .map_err(|error| format!("Не удалось проверить сохранённый файл: {error}"))?;
+    let expected_size = bytes.len() as u64;
+    let actual_size = metadata.len();
+    if actual_size == 0 || actual_size != expected_size {
+        return Err(format!(
+            "Проверка размера файла не пройдена: записано {actual_size} Б вместо {expected_size} Б"
+        ));
+    }
+
+    Ok(actual_size)
+}
+
+fn log_startup_diagnostics() {
+    let version = env!("CARGO_PKG_VERSION");
+    let os_name = std::env::consts::OS;
+    let arch_name = std::env::consts::ARCH;
+    let exe_path = std::env::current_exe()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|error| format!("не удалось определить ({error})"));
+    let log_path = logger::log_file_path()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| "не определено".to_string());
+    let data_dir = huggingface::openspeech_data_dir()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| "не определено".to_string());
+    let config_path = last_text_file_path()
+        .map(|path| path.display().to_string())
+        .unwrap_or_else(|| "не определено".to_string());
+    let ffmpeg_status = check_ffmpeg_availability();
+
+    logger::info(format!(
+        "=== Запуск {APP_NAME} v{version} ({os_name}/{arch_name}) ==="
+    ));
+    logger::info(format!("Исполняемый файл: {exe_path}"));
+    logger::info(format!("Файл лога: {log_path}"));
+    logger::info(format!("Папка данных: {data_dir}"));
+    logger::info(format!("Файл последнего текста: {config_path}"));
+    logger::info(format!("ffmpeg: {ffmpeg_status}"));
+}
+
 fn main() -> eframe::Result {
+    let _ = logger::init();
+    logger::install_panic_hook();
+    log_startup_diagnostics();
+
     let native_options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title(APP_NAME)
@@ -1734,4 +1892,42 @@ fn main() -> eframe::Result {
         native_options,
         Box::new(|creation_context| Ok(Box::new(OpenSpeechApp::new(creation_context)))),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ensure_file_extension_appends_only_when_missing() {
+        assert_eq!(
+            ensure_file_extension(PathBuf::from("voice_output"), "opus"),
+            PathBuf::from("voice_output.opus")
+        );
+        assert_eq!(
+            ensure_file_extension(PathBuf::from("voice_output.wav"), "opus"),
+            PathBuf::from("voice_output.wav")
+        );
+    }
+
+    #[test]
+    fn write_audio_file_verified_rejects_empty_and_persists_bytes() {
+        let unique_suffix = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or(0);
+        let temp_path =
+            std::env::temp_dir().join(format!("openspeech_write_test_{unique_suffix}.bin"));
+
+        assert!(write_audio_file_verified(&temp_path, &[]).is_err());
+        assert!(!temp_path.exists());
+
+        let payload = b"RIFFtestWAVEdata1234";
+        let written =
+            write_audio_file_verified(&temp_path, payload).expect("verified write should succeed");
+        assert_eq!(written, payload.len() as u64);
+        assert_eq!(fs::read(&temp_path).expect("read back"), payload);
+
+        let _ = fs::remove_file(&temp_path);
+    }
 }

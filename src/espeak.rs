@@ -8,6 +8,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::huggingface::openspeech_data_dir;
+use crate::logger;
 use crate::tts::{TtsProvider, VoiceInfo};
 
 #[cfg(target_os = "windows")]
@@ -596,6 +597,11 @@ pub fn synthesize_with_espeak(voice_id: &str, text: &str) -> Result<Vec<u8>, Str
     }
 
     let runtime = ensure_espeak_runtime()?;
+    logger::info(format!(
+        "Запуск eSpeak NG: bin={}, voice={voice_id}, text_bytes={}",
+        runtime.binary_path.display(),
+        trimmed_text.len()
+    ));
 
     let timestamp_nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -641,22 +647,35 @@ pub fn synthesize_with_espeak(voice_id: &str, text: &str) -> Result<Vec<u8>, Str
     if !output.status.success() {
         let _ = fs::remove_file(&output_wav_path);
         let stderr_text = String::from_utf8_lossy(&output.stderr);
-        return Err(format!(
+        let message = format!(
             "eSpeak NG завершился с ошибкой: {}",
             stderr_text.trim()
-        ));
+        );
+        logger::error(&message);
+        return Err(message);
     }
 
     let wav_bytes = fs::read(&output_wav_path).map_err(|error| {
         let _ = fs::remove_file(&output_wav_path);
-        format!("Не удалось прочитать сгенерированный WAV от eSpeak NG: {error}")
+        let message = format!("Не удалось прочитать сгенерированный WAV от eSpeak NG: {error}");
+        logger::error(&message);
+        message
     })?;
     let _ = fs::remove_file(&output_wav_path);
 
     if wav_bytes.len() < 44 || &wav_bytes[0..4] != b"RIFF" || &wav_bytes[8..12] != b"WAVE" {
-        return Err("eSpeak NG вернул пустой или повреждённый WAV-файл".to_string());
+        let message = format!(
+            "eSpeak NG вернул пустой или повреждённый WAV-файл ({} Б)",
+            wav_bytes.len()
+        );
+        logger::error(&message);
+        return Err(message);
     }
 
+    logger::info(format!(
+        "eSpeak NG завершил синтез: {} Б",
+        wav_bytes.len()
+    ));
     Ok(wav_bytes)
 }
 

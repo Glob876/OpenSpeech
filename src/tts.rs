@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::espeak::{load_espeak_voices, synthesize_with_espeak};
 use crate::huggingface::{list_installed_models, synthesize_with_piper};
+use crate::logger;
 
 const VOICES_CATALOG_URL: &str = "https://lazypy.ro/tts/assets/js/voices.json";
 const TTS_REQUEST_URL: &str = "https://lazypy.ro/tts/request_tts.php";
@@ -604,6 +605,9 @@ fn download_audio_bytes_with_fallback(audio_url: &str) -> Result<Vec<u8>, String
             return Err(format!("Не удалось скачать MP3 (код {status})"));
         }
         Err(AudioDownloadError::Transfer(first_reason)) => {
+            logger::warn(format!(
+                "Полная загрузка MP3 не удалась ({first_reason}), пробуем Range-докачку"
+            ));
             match download_audio_via_range(&audio_client, audio_url) {
                 Ok(bytes) => Ok(bytes),
                 Err(range_reason) => {
