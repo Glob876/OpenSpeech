@@ -69,12 +69,24 @@ Expected contents of `<path_to_espeak-ng_dir>`:
 
 `build.rs` automatically detects the archive under `vendor/espeak-ng/` (or via `OPENSPEECH_ESPEAK_BUNDLE`) and embeds it into the binary. At runtime, OpenSpeech extracts the bundle to the user data directory on first use.
 
+## Optional: Embedding ffmpeg
+
+By default, OpenSpeech uses a system `ffmpeg` (or a binary placed next to the executable / `OPENSPEECH_FFMPEG_BIN`) when exporting to `OGG`, `Opus`, `MP3` from `WAV`, or non-`1.0x` compressed formats. You can embed `ffmpeg` using the same mechanism as eSpeak NG:
+
+```bash
+./scripts/pack_ffmpeg_bundle.sh <path_to_ffmpeg_binary_or_dir> [windows|linux|macos]
+```
+
+`build.rs` automatically detects the archive under `vendor/ffmpeg/` (for example `vendor/ffmpeg/ffmpeg-windows-x86_64.tar.gz` or `.zip`, or via `OPENSPEECH_FFMPEG_BUNDLE`) and extracts it to `<data_dir>/ffmpeg/` on first use.
+
 ## Environment Variables
 
 | Variable | Purpose |
 | --- | --- |
 | `OPENSPEECH_ESPEAK_BUNDLE` | Explicit path to an eSpeak NG `.tar.gz` (or `.zip` on Windows) archive to embed at build time. |
 | `OPENSPEECH_ESPEAK_BIN` | Override path to an `espeak-ng` executable at runtime. |
+| `OPENSPEECH_FFMPEG_BUNDLE` | Explicit path to an `ffmpeg` `.tar.gz` (or `.zip` on Windows) archive to embed at build time. |
+| `OPENSPEECH_FFMPEG_BIN` | Override path to an `ffmpeg` executable at runtime. |
 | `OPENSPEECH_SCREENSHOT` | Save a PPM screenshot after 3 rendered frames and exit. |
 
 ## Data & Configuration Paths

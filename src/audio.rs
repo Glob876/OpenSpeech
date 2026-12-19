@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
 
+use crate::ffmpeg::{ensure_ffmpeg_binary, find_existing_ffmpeg_binary, has_embedded_ffmpeg_bundle};
 use crate::logger;
 
 const WAV_HEADER_SIZE_BYTES: usize = 44;
@@ -159,12 +160,23 @@ pub fn describe_audio_bytes(audio_bytes: &[u8]) -> String {
 }
 
 pub fn check_ffmpeg_availability() -> String {
-    let mut command = Command::new("ffmpeg");
+    let Some(binary_path) = find_existing_ffmpeg_binary() else {
+        if has_embedded_ffmpeg_bundle() {
+            return "встроен в программу (будет распакован при первом сохранении)".to_string();
+        }
+        return "не найден (установите в систему, положите рядом с exe или вшейте через vendor/ffmpeg/)".to_string();
+    };
+
+    let mut command = Command::new(&binary_path);
     command
         .arg("-version")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+
+    if let Some(binary_dir) = binary_path.parent() {
+        command.current_dir(binary_dir);
+    }
 
     #[cfg(target_os = "windows")]
     {
@@ -177,17 +189,18 @@ pub fn check_ffmpeg_availability() -> String {
         Ok(output) if output.status.success() => {
             let stdout_text = String::from_utf8_lossy(&output.stdout);
             let first_line = stdout_text.lines().next().unwrap_or("ffmpeg доступен").trim();
-            format!("доступен ({first_line})")
+            format!("доступен: {} ({first_line})", binary_path.display())
         }
         Ok(output) => {
             let exit_code = output.status.code();
             let stderr_text = String::from_utf8_lossy(&output.stderr);
             format!(
-                "ошибка запуска (код {exit_code:?}): {}",
+                "ошибка запуска {} (код {exit_code:?}): {}",
+                binary_path.display(),
                 stderr_text.trim()
             )
         }
-        Err(error) => format!("не найден или не запускается ({error})"),
+        Err(error) => format!("не запускается {} ({error})", binary_path.display()),
     }
 }
 
@@ -486,7 +499,9 @@ fn transcode_with_ffmpeg(
         message
     })?;
 
-    let mut command = Command::new("ffmpeg");
+    let ffmpeg_binary_path = ensure_ffmpeg_binary()?;
+
+    let mut command = Command::new(&ffmpeg_binary_path);
     command
         .arg("-y")
         .arg("-hide_banner")
@@ -502,6 +517,10 @@ fn transcode_with_ffmpeg(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    if let Some(binary_dir) = ffmpeg_binary_path.parent() {
+        command.current_dir(binary_dir);
+    }
+
     #[cfg(target_os = "windows")]
     {
         use std::os::windows::process::CommandExt;
@@ -510,7 +529,8 @@ fn transcode_with_ffmpeg(
     }
 
     logger::info(format!(
-        "Запуск ffmpeg: input={} ({} Б), format={input_format}->{output_extension}, args={codec_args:?}",
+        "Запуск ffmpeg ({}): input={} ({} Б), format={input_format}->{output_extension}, args={codec_args:?}",
+        ffmpeg_binary_path.display(),
         input_path.display(),
         audio_bytes.len()
     ));

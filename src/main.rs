@@ -2,6 +2,7 @@
 
 mod audio;
 mod espeak;
+mod ffmpeg;
 mod huggingface;
 mod logger;
 mod tts;
