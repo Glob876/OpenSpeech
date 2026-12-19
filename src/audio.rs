@@ -191,29 +191,61 @@ pub fn check_ffmpeg_availability() -> String {
     }
 }
 
-pub fn convert_audio_to_format(audio_bytes: &[u8], format: AudioFormat) -> Result<Vec<u8>, String> {
+pub fn normalize_playback_speed(speed: f32) -> f32 {
+    if !speed.is_finite() {
+        return 1.0;
+    }
+    speed.clamp(0.5, 2.0)
+}
+
+pub fn is_default_speed(speed: f32) -> bool {
+    let normalized = normalize_playback_speed(speed);
+    (normalized - 1.0).abs() < 0.005
+}
+
+pub fn convert_audio_to_format(
+    audio_bytes: &[u8],
+    format: AudioFormat,
+    speed: f32,
+) -> Result<Vec<u8>, String> {
     if audio_bytes.is_empty() {
         let message = "Исходные аудиоданные пусты — нечего сохранять".to_string();
         logger::error(&message);
         return Err(message);
     }
 
+    let safe_speed = normalize_playback_speed(speed);
+    let apply_speed_change = !is_default_speed(safe_speed);
     let input_is_wav = is_wav_audio(audio_bytes);
-    let input_format_arg = if input_is_wav { "wav" } else { "mp3" };
     let input_summary = describe_audio_bytes(audio_bytes);
     logger::info(format!(
-        "Конвертация аудио -> {} (вход: {input_summary})",
+        "Конвертация аудио -> {} (скорость: {safe_speed:.2}x, вход: {input_summary})",
         format.label()
     ));
 
+    let effective_input: Vec<u8>;
+    let source_bytes: &[u8];
+    let source_is_wav: bool;
+
+    if apply_speed_change {
+        effective_input = encode_wav_from_audio(audio_bytes, safe_speed)?;
+        source_bytes = &effective_input;
+        source_is_wav = true;
+    } else {
+        source_bytes = audio_bytes;
+        source_is_wav = input_is_wav;
+    }
+
+    let input_format_arg = if source_is_wav { "wav" } else { "mp3" };
+
     let converted_bytes = match format {
         AudioFormat::Mp3 => {
-            if !input_is_wav {
+            if !source_is_wav {
                 logger::info("Конвертация MP3: прямое копирование без перекодирования");
-                audio_bytes.to_vec()
+                source_bytes.to_vec()
             } else {
                 transcode_with_ffmpeg(
-                    audio_bytes,
+                    source_bytes,
                     input_format_arg,
                     "mp3",
                     &["-c:a", "libmp3lame", "-q:a", "2", "-f", "mp3"],
@@ -221,29 +253,33 @@ pub fn convert_audio_to_format(audio_bytes: &[u8], format: AudioFormat) -> Resul
             }
         }
         AudioFormat::Wav => {
-            if input_is_wav {
-                if audio_bytes.len() <= WAV_HEADER_SIZE_BYTES {
+            if source_is_wav {
+                if source_bytes.len() <= WAV_HEADER_SIZE_BYTES {
                     let message = format!(
                         "Исходный WAV не содержит аудиоданных ({} Б)",
-                        audio_bytes.len()
+                        source_bytes.len()
                     );
                     logger::error(&message);
                     return Err(message);
                 }
-                logger::info("Конвертация WAV: прямое копирование без перекодирования");
-                audio_bytes.to_vec()
+                if apply_speed_change {
+                    logger::info("Конвертация WAV: скорость применена через передискретизацию");
+                } else {
+                    logger::info("Конвертация WAV: прямое копирование без перекодирования");
+                }
+                source_bytes.to_vec()
             } else {
-                encode_wav_from_audio(audio_bytes)?
+                encode_wav_from_audio(source_bytes, 1.0)?
             }
         }
         AudioFormat::Ogg => transcode_with_ffmpeg(
-            audio_bytes,
+            source_bytes,
             input_format_arg,
             "ogg",
             &["-c:a", "libvorbis", "-q:a", "5", "-f", "ogg"],
         )?,
         AudioFormat::Opus => transcode_with_ffmpeg(
-            audio_bytes,
+            source_bytes,
             input_format_arg,
             "opus",
             &["-c:a", "libopus", "-b:a", "64k", "-f", "opus"],
@@ -267,18 +303,67 @@ pub fn convert_audio_to_format(audio_bytes: &[u8], format: AudioFormat) -> Resul
 
     let output_summary = describe_audio_bytes(&converted_bytes);
     logger::info(format!(
-        "Конвертация в {} завершена (выход: {output_summary})",
+        "Конвертация в {} завершена (скорость: {safe_speed:.2}x, выход: {output_summary})",
         format.label()
     ));
 
     Ok(converted_bytes)
 }
 
-fn encode_wav_from_audio(audio_bytes: &[u8]) -> Result<Vec<u8>, String> {
+fn resample_samples_for_speed(input_samples: &[i16], channels: u16, speed: f32) -> Vec<i16> {
+    let safe_speed = normalize_playback_speed(speed);
+    if is_default_speed(safe_speed) {
+        return input_samples.to_vec();
+    }
+
+    let channel_count = usize::from(channels);
+    if channel_count == 0 {
+        return Vec::new();
+    }
+
+    let input_frames = input_samples.len() / channel_count;
+    if input_frames == 0 {
+        return Vec::new();
+    }
+
+    let speed_factor = f64::from(safe_speed);
+    let output_frames_f64 = ((input_frames as f64) / speed_factor).round().max(1.0);
+    let output_frames = output_frames_f64 as usize;
+    let max_input_frame_index = input_frames - 1;
+    let min_sample_value = f64::from(i16::MIN);
+    let max_sample_value = f64::from(i16::MAX);
+
+    let mut output_samples = Vec::with_capacity(output_frames.saturating_mul(channel_count));
+
+    for out_frame in 0..output_frames {
+        let source_position = (out_frame as f64) * speed_factor;
+        let frame_a = (source_position.floor() as usize).min(max_input_frame_index);
+        let frame_b = (frame_a + 1).min(max_input_frame_index);
+        let fraction = (source_position - (frame_a as f64)).clamp(0.0, 1.0);
+
+        let base_index_a = frame_a * channel_count;
+        let base_index_b = frame_b * channel_count;
+
+        for channel_index in 0..channel_count {
+            let sample_a = f64::from(input_samples[base_index_a + channel_index]);
+            let sample_b = f64::from(input_samples[base_index_b + channel_index]);
+            let interpolated = sample_a + (sample_b - sample_a) * fraction;
+            let clamped = interpolated
+                .round()
+                .clamp(min_sample_value, max_sample_value) as i16;
+            output_samples.push(clamped);
+        }
+    }
+
+    output_samples
+}
+
+fn encode_wav_from_audio(audio_bytes: &[u8], speed: f32) -> Result<Vec<u8>, String> {
     if audio_bytes.is_empty() {
         return Err("Исходные аудиоданные пусты — невозможно создать WAV".to_string());
     }
 
+    let safe_speed = normalize_playback_speed(speed);
     let cursor = Cursor::new(audio_bytes.to_vec());
     let decoder = Decoder::new(cursor).map_err(|error| {
         let message = format!("Не удалось декодировать аудио для WAV: {error}");
@@ -296,11 +381,29 @@ fn encode_wav_from_audio(audio_bytes: &[u8]) -> Result<Vec<u8>, String> {
         return Err(message);
     }
 
-    let samples: Vec<i16> = decoder.collect();
-    if samples.is_empty() {
+    let decoded_samples: Vec<i16> = decoder.collect();
+    if decoded_samples.is_empty() {
         let message =
             "Не удалось извлечь аудиосемплы при кодировании WAV (декодер вернул 0 семплов)"
                 .to_string();
+        logger::error(&message);
+        return Err(message);
+    }
+
+    let samples = if is_default_speed(safe_speed) {
+        decoded_samples
+    } else {
+        let input_count = decoded_samples.len();
+        let resampled = resample_samples_for_speed(&decoded_samples, channels, safe_speed);
+        logger::info(format!(
+            "Применена скорость {safe_speed:.2}x при кодировании WAV: семплов {input_count} -> {}",
+            resampled.len()
+        ));
+        resampled
+    };
+
+    if samples.is_empty() {
+        let message = "После изменения скорости не осталось аудиосемплов".to_string();
         logger::error(&message);
         return Err(message);
     }
@@ -470,7 +573,7 @@ mod tests {
     #[test]
     fn convert_rejects_empty_input() {
         for format in AudioFormat::ALL {
-            let result = convert_audio_to_format(&[], format);
+            let result = convert_audio_to_format(&[], format, 1.0);
             assert!(result.is_err());
         }
     }
@@ -480,8 +583,111 @@ mod tests {
         let mut header_only = vec![0u8; WAV_HEADER_SIZE_BYTES];
         header_only[0..4].copy_from_slice(b"RIFF");
         header_only[8..12].copy_from_slice(b"WAVE");
-        let result = convert_audio_to_format(&header_only, AudioFormat::Wav);
+        let result = convert_audio_to_format(&header_only, AudioFormat::Wav, 1.0);
         assert!(result.is_err());
+    }
+
+    #[test]
+    fn resample_scales_length_for_half_and_double_speed() {
+        let input_samples: Vec<i16> = (0..100).map(|index| index * 100).collect();
+
+        let half_speed = resample_samples_for_speed(&input_samples, 1, 0.5);
+        assert_eq!(half_speed.len(), 200);
+
+        let double_speed = resample_samples_for_speed(&input_samples, 1, 2.0);
+        assert_eq!(double_speed.len(), 50);
+
+        let unchanged = resample_samples_for_speed(&input_samples, 1, 1.0);
+        assert_eq!(unchanged, input_samples);
+    }
+
+    #[test]
+    fn convert_wav_applies_speed_without_ffmpeg() {
+        let frame_count: u32 = 1000;
+        let sample_rate: u32 = 22050;
+        let channels: u16 = 1;
+        let data_byte_len = frame_count * 2;
+        let riff_size = 36 + data_byte_len;
+        let byte_rate = sample_rate * u32::from(channels) * 2;
+        let block_align = channels * 2;
+
+        let mut source_wav = Vec::with_capacity(WAV_HEADER_SIZE_BYTES + data_byte_len as usize);
+        source_wav.extend_from_slice(b"RIFF");
+        source_wav.extend_from_slice(&riff_size.to_le_bytes());
+        source_wav.extend_from_slice(b"WAVE");
+        source_wav.extend_from_slice(b"fmt ");
+        source_wav.extend_from_slice(&16u32.to_le_bytes());
+        source_wav.extend_from_slice(&1u16.to_le_bytes());
+        source_wav.extend_from_slice(&channels.to_le_bytes());
+        source_wav.extend_from_slice(&sample_rate.to_le_bytes());
+        source_wav.extend_from_slice(&byte_rate.to_le_bytes());
+        source_wav.extend_from_slice(&block_align.to_le_bytes());
+        source_wav.extend_from_slice(&16u16.to_le_bytes());
+        source_wav.extend_from_slice(b"data");
+        source_wav.extend_from_slice(&data_byte_len.to_le_bytes());
+        for index in 0..frame_count {
+            let sample = ((index % 100) as i16) * 100;
+            source_wav.extend_from_slice(&sample.to_le_bytes());
+        }
+
+        let slow_wav = convert_audio_to_format(&source_wav, AudioFormat::Wav, 0.5)
+            .expect("0.5x wav conversion should succeed");
+        let slow_data_bytes = slow_wav.len() - WAV_HEADER_SIZE_BYTES;
+        assert_eq!(slow_data_bytes, (data_byte_len * 2) as usize);
+
+        let fast_wav = convert_audio_to_format(&source_wav, AudioFormat::Wav, 2.0)
+            .expect("2.0x wav conversion should succeed");
+        let fast_data_bytes = fast_wav.len() - WAV_HEADER_SIZE_BYTES;
+        assert_eq!(fast_data_bytes, (data_byte_len / 2) as usize);
+    }
+
+    #[test]
+    fn convert_to_opus_and_mp3_with_speed_if_ffmpeg_available() {
+        if !check_ffmpeg_availability().starts_with("доступен") {
+            return;
+        }
+
+        let frame_count: u32 = 22050;
+        let sample_rate: u32 = 22050;
+        let channels: u16 = 1;
+        let data_byte_len = frame_count * 2;
+        let riff_size = 36 + data_byte_len;
+        let byte_rate = sample_rate * u32::from(channels) * 2;
+        let block_align = channels * 2;
+
+        let mut source_wav = Vec::with_capacity(WAV_HEADER_SIZE_BYTES + data_byte_len as usize);
+        source_wav.extend_from_slice(b"RIFF");
+        source_wav.extend_from_slice(&riff_size.to_le_bytes());
+        source_wav.extend_from_slice(b"WAVE");
+        source_wav.extend_from_slice(b"fmt ");
+        source_wav.extend_from_slice(&16u32.to_le_bytes());
+        source_wav.extend_from_slice(&1u16.to_le_bytes());
+        source_wav.extend_from_slice(&channels.to_le_bytes());
+        source_wav.extend_from_slice(&sample_rate.to_le_bytes());
+        source_wav.extend_from_slice(&byte_rate.to_le_bytes());
+        source_wav.extend_from_slice(&block_align.to_le_bytes());
+        source_wav.extend_from_slice(&16u16.to_le_bytes());
+        source_wav.extend_from_slice(b"data");
+        source_wav.extend_from_slice(&data_byte_len.to_le_bytes());
+        for index in 0..frame_count {
+            let sample = ((index % 100) as i16) * 120;
+            source_wav.extend_from_slice(&sample.to_le_bytes());
+        }
+
+        for format in [AudioFormat::Mp3, AudioFormat::Ogg, AudioFormat::Opus] {
+            let normal_bytes = convert_audio_to_format(&source_wav, format, 1.0)
+                .expect("1.0x transcode should succeed");
+            let slow_bytes = convert_audio_to_format(&source_wav, format, 0.5)
+                .expect("0.5x transcode should succeed");
+            assert!(!normal_bytes.is_empty());
+            assert!(
+                slow_bytes.len() > normal_bytes.len(),
+                "0.5x output for {} should be larger than 1.0x ({} vs {})",
+                format.label(),
+                slow_bytes.len(),
+                normal_bytes.len()
+            );
+        }
     }
 
     #[test]

@@ -18,8 +18,8 @@ use chrono::Local;
 use eframe::egui;
 
 use crate::audio::{
-    check_ffmpeg_availability, convert_audio_to_format, describe_audio_bytes, AudioFormat,
-    AudioPlayer,
+    check_ffmpeg_availability, convert_audio_to_format, describe_audio_bytes, is_default_speed,
+    normalize_playback_speed, AudioFormat, AudioPlayer,
 };
 use crate::huggingface::{
     delete_installed_model, download_hf_model, fetch_piper_voices_catalog, inspect_hf_repo_models,
@@ -618,18 +618,27 @@ impl OpenSpeechApp {
         audio_bytes: Vec<u8>,
         voice_name: String,
         format: AudioFormat,
+        speed: f32,
     ) {
         if self.is_saving {
             return;
         }
 
+        let safe_speed = normalize_playback_speed(speed);
         let (tx, rx) = mpsc::channel();
         self.save_rx = Some(rx);
         self.is_saving = true;
-        self.set_info(format!("Сохранение в {}...", format.label()));
+        if is_default_speed(safe_speed) {
+            self.set_info(format!("Сохранение в {}...", format.label()));
+        } else {
+            self.set_info(format!(
+                "Сохранение в {} (скорость {safe_speed:.2}x)...",
+                format.label()
+            ));
+        }
 
         logger::info(format!(
-            "Запрос сохранения файла: voice='{voice_name}', format={}, исходное аудио={}",
+            "Запрос сохранения файла: voice='{voice_name}', format={}, speed={safe_speed:.2}x, исходное аудио={}",
             format.label(),
             describe_audio_bytes(&audio_bytes)
         ));
@@ -642,7 +651,11 @@ impl OpenSpeechApp {
                 .chars()
                 .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' { ch } else { '_' })
                 .collect();
-            let default_filename = format!("OpenSpeech_{safe_voice}_{timestamp}.{extension}");
+            let default_filename = if is_default_speed(safe_speed) {
+                format!("OpenSpeech_{safe_voice}_{timestamp}.{extension}")
+            } else {
+                format!("OpenSpeech_{safe_voice}_{safe_speed:.2}x_{timestamp}.{extension}")
+            };
 
             let selected_path = rfd::FileDialog::new()
                 .set_file_name(&default_filename)
@@ -660,7 +673,7 @@ impl OpenSpeechApp {
                         "Выбран путь для сохранения: {}",
                         final_path.display()
                     ));
-                    match convert_audio_to_format(&audio_bytes, format) {
+                    match convert_audio_to_format(&audio_bytes, format, safe_speed) {
                         Err(error) => {
                             logger::error(format!("Ошибка конвертации перед сохранением: {error}"));
                             Err(error)
@@ -1108,7 +1121,8 @@ impl OpenSpeechApp {
                 if let Some(bytes) = self.last_audio.clone() {
                     let voice_label = self.last_audio_voice.clone();
                     let format = self.export_format;
-                    self.save_audio_dialog(ctx, bytes, voice_label, format);
+                    let speed = self.speed;
+                    self.save_audio_dialog(ctx, bytes, voice_label, format, speed);
                 }
             }
         });
@@ -1216,7 +1230,8 @@ impl OpenSpeechApp {
         }
         if let Some((bytes, voice_name)) = save_request {
             let format = self.export_format;
-            self.save_audio_dialog(ctx, bytes, voice_name, format);
+            let speed = self.speed;
+            self.save_audio_dialog(ctx, bytes, voice_name, format, speed);
         }
         if let Some((text, voice_key)) = load_text_request {
             self.input_text = text;
