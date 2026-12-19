@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 fn main() {
     configure_embedded_bundle(
-        "espeak",
+        "espeak-ng",
         "espeak-ng",
         "OPENSPEECH_ESPEAK_BUNDLE",
         "has_embedded_espeak",
