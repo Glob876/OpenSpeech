@@ -1,0 +1,20 @@
+[package]
+name = "openspeech"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "OpenSpeech — настольное приложение для озвучки текста голосом Бот Максим и другими голосами Amazon Polly"
+
+[dependencies]
+eframe = "0.31"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rodio = { version = "0.20", default-features = false, features = ["symphonia-mp3", "symphonia-wav"] }
+rfd = "0.15"
+chrono = "0.4"
+flate2 = "1"
+tar = "0.4"
+
+[target.'cfg(windows)'.dependencies]
+zip = { version = "2", default-features = false, features = ["deflate"] }
