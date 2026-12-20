@@ -71,6 +71,25 @@ impl TtsProvider {
         }
     }
 
+    pub fn from_id(raw_id: &str) -> Option<Self> {
+        let normalized = raw_id.trim().to_ascii_lowercase();
+        match normalized.as_str() {
+            "streamlabs" | "polly" => Some(TtsProvider::Streamlabs),
+            "bing" | "bing_translator" => Some(TtsProvider::BingTranslator),
+            "cerence" => Some(TtsProvider::Cerence),
+            "oddcast" => Some(TtsProvider::Oddcast),
+            "gtranslate" | "google_translate" => Some(TtsProvider::GoogleTranslate),
+            "google_direct" | "google" => Some(TtsProvider::GoogleDirect),
+            "ispeech" => Some(TtsProvider::ISpeech),
+            "tiktok" => Some(TtsProvider::TikTok),
+            "voiceforge" => Some(TtsProvider::VoiceForge),
+            "cepstral" => Some(TtsProvider::Cepstral),
+            "huggingface" | "hf" | "piper" => Some(TtsProvider::HuggingFace),
+            "espeak_ng" | "espeak" | "espeak-ng" => Some(TtsProvider::EspeakNg),
+            _ => None,
+        }
+    }
+
     pub fn display_name(self) -> &'static str {
         match self {
             TtsProvider::Streamlabs => "Streamlabs (Polly)",
@@ -144,7 +163,7 @@ impl TtsProvider {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct VoiceInfo {
     pub vid: String,
     pub name: String,

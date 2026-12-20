@@ -56,7 +56,7 @@ pub struct HfInstalledModel {
     pub config_local_path: PathBuf,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize)]
 pub struct HfRepoSummary {
     pub repo_id: String,
     pub downloads: u64,

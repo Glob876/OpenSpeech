@@ -64,6 +64,17 @@ impl AudioFormat {
             AudioFormat::Opus => "Opus аудио",
         }
     }
+
+    pub fn from_name(raw_name: &str) -> Option<Self> {
+        let normalized = raw_name.trim().to_ascii_lowercase();
+        match normalized.as_str() {
+            "mp3" => Some(AudioFormat::Mp3),
+            "wav" | "wave" => Some(AudioFormat::Wav),
+            "ogg" | "vorbis" => Some(AudioFormat::Ogg),
+            "opus" => Some(AudioFormat::Opus),
+            _ => None,
+        }
+    }
 }
 
 pub struct AudioPlayer {
@@ -125,6 +136,12 @@ impl AudioPlayer {
         match &self.current_sink {
             Some(sink) => !sink.empty(),
             None => false,
+        }
+    }
+
+    pub fn wait_until_end(&self) {
+        if let Some(sink) = &self.current_sink {
+            sink.sleep_until_end();
         }
     }
 }

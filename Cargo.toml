@@ -3,15 +3,29 @@ name = "openspeech"
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
-description = "OpenSpeech — настольное приложение для озвучки текста голосом Бот Максим и другими голосами Amazon Polly"
+description = "OpenSpeech — настольное и CLI приложение для озвучки текста голосом Бот Максим и другими голосами Amazon Polly"
+default-run = "openspeech"
+
+[features]
+default = ["gui"]
+gui = ["dep:eframe", "dep:rfd"]
+
+[[bin]]
+name = "openspeech"
+path = "src/main.rs"
+required-features = ["gui"]
+
+[[bin]]
+name = "openspeech-cli"
+path = "src/bin/openspeech-cli.rs"
 
 [dependencies]
-eframe = "0.31"
+eframe = { version = "0.31", optional = true }
 reqwest = { version = "0.12", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rodio = { version = "0.20", default-features = false, features = ["symphonia-mp3", "symphonia-wav"] }
-rfd = "0.15"
+rfd = { version = "0.15", optional = true }
 chrono = "0.4"
 flate2 = "1"
 tar = "0.4"

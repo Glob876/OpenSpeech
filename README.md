@@ -52,6 +52,47 @@ Run unit tests:
 cargo test
 ```
 
+## CLI (`openspeech-cli`)
+
+OpenSpeech also includes a command-line binary (`openspeech-cli`) built from the same shared library.
+
+Build only the CLI without GUI dependencies (`eframe`/`rfd`):
+
+```bash
+cargo build --release --no-default-features --bin openspeech-cli
+```
+
+Common commands:
+
+```bash
+# Synthesize and play immediately (defaults to streamlabs:Maxim)
+openspeech-cli "Привет, мир!"
+
+# Save to file (format is detected from extension, or defaults to opus)
+openspeech-cli "Привет, мир!" -v bing:ru-RU-DmitryNeural -o hello.opus
+
+# Read from stdin or file, adjust speed, and also play back
+echo "Проверка звука" | openspeech-cli -o out.wav --speed 1.2 --play
+openspeech-cli --file notes.txt -o notes.mp3 --format mp3
+
+# List and filter voices (add --online to refresh from online APIs)
+openspeech-cli voices --lang ru --online
+openspeech-cli voices --provider bing --json
+
+# Manage local Piper TTS (Hugging Face) models
+openspeech-cli models list
+openspeech-cli models catalog --lang ru
+openspeech-cli models search piper
+openspeech-cli models inspect rhasspy/piper-voices
+openspeech-cli models download <model_id_or_name>
+openspeech-cli models delete <model_id>
+
+# Environment diagnostics (paths, ffmpeg, Piper, eSpeak NG)
+openspeech-cli status
+```
+
+Run `openspeech-cli --help` or `openspeech-cli <command> --help` for full option details.
+
 ## Optional: Embedding eSpeak NG
 
 OpenSpeech builds cleanly without any vendored binaries. If you want a self-contained binary with eSpeak NG embedded, pack a prebuilt eSpeak NG directory into `vendor/espeak-ng/` using the helper script:

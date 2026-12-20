@@ -1,16 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod audio;
-mod espeak;
-mod ffmpeg;
-mod huggingface;
-mod logger;
-mod tts;
-
 use std::collections::HashSet;
-use std::fs::{self, File};
-use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::fs;
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 use std::thread;
@@ -18,19 +10,22 @@ use std::thread;
 use chrono::Local;
 use eframe::egui;
 
-use crate::audio::{
+use openspeech::audio::{
     check_ffmpeg_availability, convert_audio_to_format, describe_audio_bytes, is_default_speed,
     normalize_playback_speed, AudioFormat, AudioPlayer,
 };
-use crate::huggingface::{
-    delete_installed_model, download_hf_model, fetch_piper_voices_catalog, inspect_hf_repo_models,
-    list_installed_models, search_hf_tts_repos, HfModelEntry, HfRepoSummary,
+use openspeech::huggingface::{
+    self, delete_installed_model, download_hf_model, fetch_piper_voices_catalog,
+    inspect_hf_repo_models, list_installed_models, search_hf_tts_repos, HfModelEntry,
+    HfRepoSummary,
 };
-use crate::tts::{
+use openspeech::logger;
+use openspeech::tts::{
     fetch_online_voices, load_default_voices, load_huggingface_voices,
     sort_voices_with_maxim_first, split_text_into_chunks, synthesize_speech, TtsProvider,
     VoiceInfo,
 };
+use openspeech::{ensure_file_extension, write_audio_file_verified};
 
 const APP_NAME: &str = "OpenSpeech";
 const MAX_HISTORY_ITEMS: usize = 20;
@@ -1818,50 +1813,6 @@ fn apply_theme(ctx: &egui::Context, dark: bool) {
     ctx.set_visuals(visuals);
 }
 
-fn ensure_file_extension(path: PathBuf, expected_extension: &str) -> PathBuf {
-    if path.extension().is_some() {
-        return path;
-    }
-    let mut updated = path;
-    updated.set_extension(expected_extension);
-    updated
-}
-
-fn write_audio_file_verified(path: &Path, bytes: &[u8]) -> Result<u64, String> {
-    if bytes.is_empty() {
-        return Err("Попытка сохранить пустой файл (0 Б) остановлена".to_string());
-    }
-
-    if let Some(parent_dir) = path.parent() {
-        if !parent_dir.as_os_str().is_empty() && !parent_dir.exists() {
-            fs::create_dir_all(parent_dir)
-                .map_err(|error| format!("Не удалось создать папку для файла: {error}"))?;
-        }
-    }
-
-    let mut file = File::create(path)
-        .map_err(|error| format!("Не удалось создать файл: {error}"))?;
-    file.write_all(bytes)
-        .map_err(|error| format!("Не удалось записать данные в файл: {error}"))?;
-    file.flush()
-        .map_err(|error| format!("Не удалось сбросить буфер записи файла: {error}"))?;
-    file.sync_all()
-        .map_err(|error| format!("Не удалось синхронизировать файл на диске: {error}"))?;
-    drop(file);
-
-    let metadata = fs::metadata(path)
-        .map_err(|error| format!("Не удалось проверить сохранённый файл: {error}"))?;
-    let expected_size = bytes.len() as u64;
-    let actual_size = metadata.len();
-    if actual_size == 0 || actual_size != expected_size {
-        return Err(format!(
-            "Проверка размера файла не пройдена: записано {actual_size} Б вместо {expected_size} Б"
-        ));
-    }
-
-    Ok(actual_size)
-}
-
 fn log_startup_diagnostics() {
     let version = env!("CARGO_PKG_VERSION");
     let os_name = std::env::consts::OS;
@@ -1908,42 +1859,4 @@ fn main() -> eframe::Result {
         native_options,
         Box::new(|creation_context| Ok(Box::new(OpenSpeechApp::new(creation_context)))),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ensure_file_extension_appends_only_when_missing() {
-        assert_eq!(
-            ensure_file_extension(PathBuf::from("voice_output"), "opus"),
-            PathBuf::from("voice_output.opus")
-        );
-        assert_eq!(
-            ensure_file_extension(PathBuf::from("voice_output.wav"), "opus"),
-            PathBuf::from("voice_output.wav")
-        );
-    }
-
-    #[test]
-    fn write_audio_file_verified_rejects_empty_and_persists_bytes() {
-        let unique_suffix = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_nanos())
-            .unwrap_or(0);
-        let temp_path =
-            std::env::temp_dir().join(format!("openspeech_write_test_{unique_suffix}.bin"));
-
-        assert!(write_audio_file_verified(&temp_path, &[]).is_err());
-        assert!(!temp_path.exists());
-
-        let payload = b"RIFFtestWAVEdata1234";
-        let written =
-            write_audio_file_verified(&temp_path, payload).expect("verified write should succeed");
-        assert_eq!(written, payload.len() as u64);
-        assert_eq!(fs::read(&temp_path).expect("read back"), payload);
-
-        let _ = fs::remove_file(&temp_path);
-    }
 }
