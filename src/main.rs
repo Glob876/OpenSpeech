@@ -28,6 +28,7 @@ use openspeech::tts::{
 use openspeech::{ensure_file_extension, write_audio_file_verified};
 
 const APP_NAME: &str = "OpenSpeech";
+const APP_VERSION: &str = "Alpha 0.1.0";
 const MAX_HISTORY_ITEMS: usize = 20;
 
 enum WorkerEvent {
@@ -836,6 +837,8 @@ impl OpenSpeechApp {
                     ui.colored_label(text_color, &self.status_message);
 
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.weak(APP_VERSION);
+                        ui.separator();
                         if ui
                             .small_button("Папка логов")
                             .on_hover_text(logs_tooltip)

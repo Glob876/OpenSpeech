@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=OpenSpeech
+GenericName=Text-to-Speech
+Comment=Озвучка текста онлайн и офлайн (Amazon Polly, Piper TTS, eSpeak NG)
+Exec=openspeech
+Icon=openspeech
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+StartupNotify=true

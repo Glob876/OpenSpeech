@@ -1,0 +1,210 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (for example v0.1.0-alpha)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-linux:
+    name: Build Linux x86_64 (tar.gz + AppImage)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev \
+            libgtk-3-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libegl1-mesa-dev \
+            libgl1-mesa-dev \
+            pkg-config \
+            librsvg2-bin \
+            fuse \
+            libfuse2 \
+            wget
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Compute version label
+        id: version
+        shell: bash
+        run: |
+          RAW_TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          CLEAN_VERSION="${RAW_TAG#v}"
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${CLEAN_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build release binaries
+        run: cargo build --release --bins
+
+      - name: Run tests
+        run: cargo test
+
+      - name: Package Linux tar.gz
+        run: |
+          VER="${{ steps.version.outputs.version }}"
+          OUT_DIR="dist/linux"
+          STAGE="OpenSpeech-${VER}-linux-x86_64"
+          mkdir -p "$OUT_DIR" "$STAGE"
+          cp target/release/openspeech "$STAGE/"
+          cp target/release/openspeech-cli "$STAGE/"
+          cp LICENSE README.md "$STAGE/"
+          chmod +x "$STAGE/openspeech" "$STAGE/openspeech-cli"
+          tar -czf "$OUT_DIR/${STAGE}.tar.gz" "$STAGE"
+
+      - name: Build AppImage
+        run: |
+          VER="${{ steps.version.outputs.version }}"
+          APPDIR="OpenSpeech.AppDir"
+          mkdir -p "$APPDIR/usr/bin" \
+                   "$APPDIR/usr/share/applications" \
+                   "$APPDIR/usr/share/icons/hicolor/256x256/apps"
+          cp target/release/openspeech "$APPDIR/usr/bin/openspeech"
+          cp target/release/openspeech-cli "$APPDIR/usr/bin/openspeech-cli"
+          chmod +x "$APPDIR/usr/bin/openspeech" "$APPDIR/usr/bin/openspeech-cli"
+
+          cp packaging/openspeech.desktop "$APPDIR/openspeech.desktop"
+          cp packaging/openspeech.desktop "$APPDIR/usr/share/applications/openspeech.desktop"
+
+          rsvg-convert -w 256 -h 256 packaging/openspeech.svg -o "$APPDIR/openspeech.png"
+          cp "$APPDIR/openspeech.png" "$APPDIR/usr/share/icons/hicolor/256x256/apps/openspeech.png"
+          ln -sf openspeech.png "$APPDIR/.DirIcon"
+
+          cat > "$APPDIR/AppRun" <<'EOF'
+          #!/bin/sh
+          HERE="$(dirname "$(readlink -f "$0")")"
+          export PATH="$HERE/usr/bin:$PATH"
+          exec "$HERE/usr/bin/openspeech" "$@"
+          EOF
+          chmod +x "$APPDIR/AppRun"
+
+          wget -q -O appimagetool.AppImage \
+            "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage"
+          chmod +x appimagetool.AppImage
+          APPIMAGE_EXTRACT_AND_RUN=1 ARCH=x86_64 ./appimagetool.AppImage \
+            "$APPDIR" \
+            "dist/linux/OpenSpeech-${VER}-linux-x86_64.AppImage"
+
+      - name: Upload Linux artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-assets
+          path: dist/linux/*
+
+  build-windows:
+    name: Build Windows x86_64 (Portable + NSIS Installer)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Compute version label
+        id: version
+        shell: bash
+        run: |
+          RAW_TAG="${{ github.event.inputs.tag || github.ref_name }}"
+          CLEAN_VERSION="${RAW_TAG#v}"
+          echo "tag=${RAW_TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${CLEAN_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build release binaries
+        run: cargo build --release --bins
+
+      - name: Prepare Windows staging directory
+        shell: pwsh
+        run: |
+          $stage = "dist\win-stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          New-Item -ItemType Directory -Force -Path "dist\windows" | Out-Null
+          Copy-Item "target\release\openspeech.exe" "$stage\"
+          Copy-Item "target\release\openspeech-cli.exe" "$stage\"
+          Copy-Item "LICENSE" "$stage\"
+          Copy-Item "README.md" "$stage\"
+
+      - name: Package portable ZIP
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          Compress-Archive -Path "dist\win-stage\*" -DestinationPath "dist\windows\OpenSpeech-$ver-windows-x86_64-portable.zip" -Force
+
+      - name: Install NSIS
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            if (Test-Path "C:\Program Files (x86)\NSIS\makensis.exe") {
+              Add-Content $env:GITHUB_PATH "C:\Program Files (x86)\NSIS"
+            } else {
+              choco install nsis -y --no-progress
+              Add-Content $env:GITHUB_PATH "C:\Program Files (x86)\NSIS"
+            }
+          }
+
+      - name: Build NSIS graphical installer
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.version.outputs.version }}"
+          $out = (Resolve-Path "dist\windows").Path + "\OpenSpeech-$ver-windows-x86_64-setup.exe"
+          $distDir = (Resolve-Path "dist\win-stage").Path
+          makensis /DAPP_VERSION="$ver" /DDISPLAY_VERSION="Alpha 0.1.0" /DDIST_DIR="$distDir" /DOUTPUT_FILE="$out" packaging\windows\installer.nsi
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-assets
+          path: dist/windows/*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-linux, build-windows]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: List release assets
+        run: ls -lh release-assets
+
+      - name: Create/update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.event.inputs.tag || github.ref_name }}
+          name: OpenSpeech Alpha 0.1.0
+          prerelease: true
+          generate_release_notes: true
+          body: |
+            Первый альфа-релиз **OpenSpeech Alpha 0.1.0**.
+
+            ### Файлы
+            - **Linux x86_64 (AppImage):** `OpenSpeech-*-linux-x86_64.AppImage` — запустите напрямую после `chmod +x`.
+            - **Linux x86_64 (архив):** `OpenSpeech-*-linux-x86_64.tar.gz` — бинарники `openspeech` (GUI) и `openspeech-cli` (CLI).
+            - **Windows x86_64 (установщик):** `OpenSpeech-*-windows-x86_64-setup.exe` — графический установщик (без прав администратора, с выбором папки и ярлыками).
+            - **Windows x86_64 (портативная версия):** `OpenSpeech-*-windows-x86_64-portable.zip` — распакуйте и запустите `openspeech.exe`.
+
+            > Сборки не подписаны цифровым сертификатом. На Windows при первом запуске SmartScreen может показать предупреждение.
+          files: release-assets/*
