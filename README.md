@@ -56,7 +56,7 @@ Run unit tests:
 cargo test --locked
 ```
 
-CI runs `cargo fmt --check`, Clippy (`-D warnings`), builds, and tests on Linux, Windows, and macOS.
+CI runs `cargo fmt --check`, Clippy (`-D warnings`), builds, and tests on Linux, Windows, and macOS (Intel).
 
 ## CLI (`openspeech-cli`)
 
