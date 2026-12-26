@@ -1,21 +1,21 @@
 use std::fs;
 use std::io::{self, IsTerminal, Read};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use openspeech::audio::{
-    check_ffmpeg_availability, convert_audio_to_format, describe_audio_bytes, is_default_speed,
-    AudioFormat, AudioPlayer,
+    AudioFormat, AudioPlayer, check_ffmpeg_availability, convert_audio_to_format,
+    describe_audio_bytes, is_default_speed,
 };
 use openspeech::espeak::find_existing_espeak_runtime;
 use openspeech::huggingface::{
-    delete_installed_model, download_hf_model, fetch_piper_voices_catalog, find_piper_binary,
-    inspect_hf_repo_models, list_installed_models, openspeech_data_dir, search_hf_tts_repos,
-    HfModelEntry,
+    HfModelEntry, delete_installed_model, download_hf_model, fetch_piper_voices_catalog,
+    find_piper_binary, inspect_hf_repo_models, list_installed_models, openspeech_data_dir,
+    search_hf_tts_repos,
 };
 use openspeech::logger;
 use openspeech::tts::{
-    fetch_online_voices, load_default_voices, synthesize_speech, TtsProvider, VoiceInfo,
+    TtsProvider, VoiceInfo, fetch_online_voices, load_default_voices, synthesize_speech,
 };
 use openspeech::{ensure_file_extension, write_audio_file_verified};
 
@@ -386,7 +386,8 @@ fn parse_models_args(args: &[String]) -> Result<CliCommand, String> {
                 match current.as_str() {
                     "-h" | "--help" => return Ok(CliCommand::Help(HelpTopic::Models)),
                     "-l" | "--lang" => {
-                        lang_filter = Some(take_option_value(args, &mut index, current)?.to_string());
+                        lang_filter =
+                            Some(take_option_value(args, &mut index, current)?.to_string());
                     }
                     "-s" | "--search" => {
                         search_query =
@@ -464,15 +465,18 @@ fn parse_models_args(args: &[String]) -> Result<CliCommand, String> {
                     }
                     other => {
                         if repo_id.is_some() {
-                            return Err("укажите только один репозиторий для `models inspect`".to_string());
+                            return Err(
+                                "укажите только один репозиторий для `models inspect`".to_string()
+                            );
                         }
                         repo_id = Some(other.to_string());
                     }
                 }
             }
 
-            let target_repo = repo_id
-                .ok_or_else(|| "укажите репозиторий вида author/repo для `models inspect`".to_string())?;
+            let target_repo = repo_id.ok_or_else(|| {
+                "укажите репозиторий вида author/repo для `models inspect`".to_string()
+            })?;
             Ok(CliCommand::Models(ModelsCommand::Inspect {
                 repo_id: target_repo,
                 json,
@@ -496,7 +500,7 @@ fn parse_models_args(args: &[String]) -> Result<CliCommand, String> {
                     other => {
                         if model_query.is_some() {
                             return Err(
-                                "укажите только одну модель для `models download`".to_string(),
+                                "укажите только одну модель для `models download`".to_string()
                             );
                         }
                         model_query = Some(other.to_string());
@@ -683,9 +687,8 @@ fn read_input_text(options: &SpeakOptions) -> Result<String, String> {
     }
 
     if let Some(path) = &options.file_path {
-        let content = fs::read_to_string(path).map_err(|error| {
-            format!("не удалось прочитать файл '{}': {error}", path.display())
-        })?;
+        let content = fs::read_to_string(path)
+            .map_err(|error| format!("не удалось прочитать файл '{}': {error}", path.display()))?;
         return Ok(content);
     }
 
@@ -704,15 +707,15 @@ fn read_input_text(options: &SpeakOptions) -> Result<String, String> {
     )
 }
 
-fn resolve_output_format(output_path: &PathBuf, explicit_format: Option<AudioFormat>) -> AudioFormat {
+fn resolve_output_format(output_path: &Path, explicit_format: Option<AudioFormat>) -> AudioFormat {
     if let Some(format) = explicit_format {
         return format;
     }
 
-    if let Some(extension) = output_path.extension().and_then(|value| value.to_str()) {
-        if let Some(detected_format) = AudioFormat::from_name(extension) {
-            return detected_format;
-        }
+    if let Some(extension) = output_path.extension().and_then(|value| value.to_str())
+        && let Some(detected_format) = AudioFormat::from_name(extension)
+    {
+        return detected_format;
     }
 
     AudioFormat::Opus
@@ -732,12 +735,9 @@ fn resolve_voice<'a>(voices: &'a [VoiceInfo], query: &str) -> Option<&'a VoiceIn
         return Some(exact_key);
     }
 
-    if let Some(streamlabs_vid) = voices
-        .iter()
-        .find(|voice| {
-            voice.provider == TtsProvider::Streamlabs && voice.vid.to_ascii_lowercase() == lowered
-        })
-    {
+    if let Some(streamlabs_vid) = voices.iter().find(|voice| {
+        voice.provider == TtsProvider::Streamlabs && voice.vid.to_ascii_lowercase() == lowered
+    }) {
         return Some(streamlabs_vid);
     }
 
@@ -841,7 +841,11 @@ fn run_models_command(command: ModelsCommand) -> Result<(), String> {
         } => {
             eprintln!("Загрузка каталога rhasspy/piper-voices...");
             let mut entries = fetch_piper_voices_catalog()?;
-            filter_hf_entries(&mut entries, lang_filter.as_deref(), search_query.as_deref());
+            filter_hf_entries(
+                &mut entries,
+                lang_filter.as_deref(),
+                search_query.as_deref(),
+            );
             let total_matched = entries.len();
             entries.truncate(limit);
             print_hf_entries(&entries, total_matched, json)
@@ -993,7 +997,9 @@ fn run_status_command() {
         .unwrap_or_else(|| "не определён".to_string());
     let piper_status = find_piper_binary()
         .map(|path| format!("доступен: {}", path.display()))
-        .unwrap_or_else(|| "не установлен (будет скачан автоматически при загрузке модели)".to_string());
+        .unwrap_or_else(|| {
+            "не установлен (будет скачан автоматически при загрузке модели)".to_string()
+        });
     let espeak_status = find_existing_espeak_runtime()
         .map(|runtime| format!("доступен: {}", runtime.binary_path.display()))
         .unwrap_or_else(|| "не найден".to_string());
@@ -1001,7 +1007,11 @@ fn run_status_command() {
     let default_voices_count = load_default_voices().len();
 
     println!("OpenSpeech CLI v{}", env!("CARGO_PKG_VERSION"));
-    println!("Платформа: {}/{}", std::env::consts::OS, std::env::consts::ARCH);
+    println!(
+        "Платформа: {}/{}",
+        std::env::consts::OS,
+        std::env::consts::ARCH
+    );
     println!("Папка данных: {data_dir}");
     println!("Файл лога: {log_path}");
     println!("ffmpeg: {}", check_ffmpeg_availability());
@@ -1195,7 +1205,13 @@ mod tests {
             })
         );
 
-        let models_args = to_args(&["models", "download", "ru_RU-dmitri-medium", "--repo", "rhasspy/piper-voices"]);
+        let models_args = to_args(&[
+            "models",
+            "download",
+            "ru_RU-dmitri-medium",
+            "--repo",
+            "rhasspy/piper-voices",
+        ]);
         assert_eq!(
             parse_cli_args(&models_args).expect("models parse"),
             CliCommand::Models(ModelsCommand::Download {

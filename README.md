@@ -4,6 +4,8 @@ A cross-platform desktop text-to-speech (TTS) application built in Rust with `ef
 
 OpenSpeech combines online TTS providers (defaulting to Amazon Polly's Russian **Maxim** voice) with offline synthesis via **Piper TTS** models from Hugging Face and **eSpeak NG**.
 
+**Current version:** `0.1.0-beta.1` (public beta). See [CHANGELOG.md](CHANGELOG.md) for release notes.
+
 > Note: The application UI is currently in Russian.
 
 ## Features
@@ -23,7 +25,7 @@ OpenSpeech combines online TTS providers (defaulting to Amazon Polly's Russian *
 
 ## Requirements
 
-- **Rust** with Edition 2024 support (Rust 1.85+).
+- **Rust** 1.88 or newer (Edition 2024, including stabilized `if-let` chains).
 - **ffmpeg** (optional): required in `PATH` when exporting to `OGG` or `Opus`, or when transcoding `WAV` to `MP3`. Direct `MP3`→`MP3`, `WAV`→`WAV`, and `MP3`→`WAV` saves do not require `ffmpeg`.
 - **eSpeak NG** (optional): needed only if you want offline eSpeak NG synthesis without embedding a bundle.
 - **System font with Cyrillic glyphs** (for proper UI rendering):
@@ -34,10 +36,12 @@ On Linux, standard audio/GUI development libraries for `rodio`/`cpal` and `efram
 
 ## Building & Running
 
+This is an application, so `Cargo.lock` is committed. Prefer `--locked` in CI and release builds.
+
 ```bash
 git clone https://github.com/Glob876/OpenSpeech.git
 cd OpenSpeech
-cargo build --release
+cargo build --release --locked
 ```
 
 Run in debug mode:
@@ -49,8 +53,10 @@ cargo run
 Run unit tests:
 
 ```bash
-cargo test
+cargo test --locked
 ```
+
+CI runs `cargo fmt --check`, Clippy (`-D warnings`), builds, and tests on Linux, Windows, and macOS.
 
 ## CLI (`openspeech-cli`)
 
@@ -59,7 +65,7 @@ OpenSpeech also includes a command-line binary (`openspeech-cli`) built from the
 Build only the CLI without GUI dependencies (`eframe`/`rfd`):
 
 ```bash
-cargo build --release --no-default-features --bin openspeech-cli
+cargo build --release --locked --no-default-features --bin openspeech-cli
 ```
 
 Common commands:

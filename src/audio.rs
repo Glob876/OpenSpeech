@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use rodio::{Decoder, OutputStream, OutputStreamHandle, Sink, Source};
 
-use crate::ffmpeg::{ensure_ffmpeg_binary, find_existing_ffmpeg_binary, has_embedded_ffmpeg_bundle};
+use crate::ffmpeg::{
+    ensure_ffmpeg_binary, find_existing_ffmpeg_binary, has_embedded_ffmpeg_bundle,
+};
 use crate::logger;
 
 const WAV_HEADER_SIZE_BYTES: usize = 44;
@@ -205,7 +207,11 @@ pub fn check_ffmpeg_availability() -> String {
     match command.output() {
         Ok(output) if output.status.success() => {
             let stdout_text = String::from_utf8_lossy(&output.stdout);
-            let first_line = stdout_text.lines().next().unwrap_or("ffmpeg доступен").trim();
+            let first_line = stdout_text
+                .lines()
+                .next()
+                .unwrap_or("ffmpeg доступен")
+                .trim();
             format!("доступен: {} ({first_line})", binary_path.display())
         }
         Ok(output) => {
@@ -317,7 +323,10 @@ pub fn convert_audio_to_format(
     };
 
     if converted_bytes.is_empty() {
-        let message = format!("После конвертации в {} получился пустой файл", format.label());
+        let message = format!(
+            "После конвертации в {} получился пустой файл",
+            format.label()
+        );
         logger::error(&message);
         return Err(message);
     }

@@ -3,32 +3,30 @@
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
-use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
+use std::sync::mpsc::{self, Receiver};
 use std::thread;
 
 use chrono::Local;
 use eframe::egui;
 
 use openspeech::audio::{
-    check_ffmpeg_availability, convert_audio_to_format, describe_audio_bytes, is_default_speed,
-    normalize_playback_speed, AudioFormat, AudioPlayer,
+    AudioFormat, AudioPlayer, check_ffmpeg_availability, convert_audio_to_format,
+    describe_audio_bytes, is_default_speed, normalize_playback_speed,
 };
 use openspeech::huggingface::{
-    self, delete_installed_model, download_hf_model, fetch_piper_voices_catalog,
-    inspect_hf_repo_models, list_installed_models, search_hf_tts_repos, HfModelEntry,
-    HfRepoSummary,
+    self, HfModelEntry, HfRepoSummary, delete_installed_model, download_hf_model,
+    fetch_piper_voices_catalog, inspect_hf_repo_models, list_installed_models, search_hf_tts_repos,
 };
 use openspeech::logger;
 use openspeech::tts::{
-    fetch_online_voices, load_default_voices, load_huggingface_voices,
-    sort_voices_with_maxim_first, split_text_into_chunks, synthesize_speech, TtsProvider,
-    VoiceInfo,
+    TtsProvider, VoiceInfo, fetch_online_voices, load_default_voices, load_huggingface_voices,
+    sort_voices_with_maxim_first, split_text_into_chunks, synthesize_speech,
 };
 use openspeech::{ensure_file_extension, write_audio_file_verified};
 
 const APP_NAME: &str = "OpenSpeech";
-const APP_VERSION: &str = "Alpha 0.1.0";
+const APP_VERSION: &str = "Beta 0.1.0-beta.1";
 const MAX_HISTORY_ITEMS: usize = 20;
 
 enum WorkerEvent {
@@ -252,7 +250,9 @@ impl OpenSpeechApp {
         }
 
         if self.is_same_as_last_synthesized() {
-            self.set_info("Голос и текст не изменились — используйте Play сверху или измените ввод");
+            self.set_info(
+                "Голос и текст не изменились — используйте Play сверху или измените ввод",
+            );
             return;
         }
 
@@ -321,7 +321,8 @@ impl OpenSpeechApp {
 
         let (tx, rx) = mpsc::channel();
         self.hf_rx = Some(rx);
-        self.hf_busy_message = Some("Загрузка каталога Hugging Face (rhasspy/piper-voices)...".to_string());
+        self.hf_busy_message =
+            Some("Загрузка каталога Hugging Face (rhasspy/piper-voices)...".to_string());
         self.hf_is_error = false;
 
         let repaint_ctx = ctx.clone();
@@ -471,7 +472,10 @@ impl OpenSpeechApp {
                                 self.history.truncate(MAX_HISTORY_ITEMS);
                             }
 
-                            self.play_audio_bytes(audio_bytes, &format!("{voice_name} ({byte_size} Б)"));
+                            self.play_audio_bytes(
+                                audio_bytes,
+                                &format!("{voice_name} ({byte_size} Б)"),
+                            );
                         }
                         Err(error) => {
                             self.set_error(error);
@@ -646,7 +650,13 @@ impl OpenSpeechApp {
             let extension = format.extension();
             let safe_voice: String = voice_name
                 .chars()
-                .map(|ch| if ch.is_ascii_alphanumeric() || ch == '-' { ch } else { '_' })
+                .map(|ch| {
+                    if ch.is_ascii_alphanumeric() || ch == '-' {
+                        ch
+                    } else {
+                        '_'
+                    }
+                })
                 .collect();
             let default_filename = if is_default_speed(safe_speed) {
                 format!("OpenSpeech_{safe_voice}_{timestamp}.{extension}")
@@ -758,11 +768,11 @@ impl OpenSpeechApp {
 
                     let play_response = draw_icon_button(ui, has_last_audio, IconKind::Play)
                         .on_hover_text("Воспроизвести последнюю запись");
-                    if play_response.clicked() {
-                        if let Some(bytes) = self.last_audio.clone() {
-                            let voice_label = self.last_audio_voice.clone();
-                            self.play_audio_bytes(bytes, &voice_label);
-                        }
+                    if play_response.clicked()
+                        && let Some(bytes) = self.last_audio.clone()
+                    {
+                        let voice_label = self.last_audio_voice.clone();
+                        self.play_audio_bytes(bytes, &voice_label);
                     }
 
                     let stop_response = draw_icon_button(ui, is_playing, IconKind::Stop)
@@ -775,7 +785,9 @@ impl OpenSpeechApp {
 
                     let current_voice_label = self
                         .selected_voice()
-                        .map(|voice| format!("Голос: {} ({})", voice.display_title(), voice.subtitle()))
+                        .map(|voice| {
+                            format!("Голос: {} ({})", voice.display_title(), voice.subtitle())
+                        })
                         .unwrap_or_else(|| format!("Голос: {}", self.selected_voice_key));
                     ui.label(current_voice_label);
 
@@ -824,7 +836,10 @@ impl OpenSpeechApp {
             .show(ctx, |ui| {
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if self.is_synthesizing || self.is_refreshing_voices || self.hf_busy_message.is_some() {
+                    if self.is_synthesizing
+                        || self.is_refreshing_voices
+                        || self.hf_busy_message.is_some()
+                    {
                         ui.spinner();
                     }
 
@@ -847,7 +862,9 @@ impl OpenSpeechApp {
                             open_logs_clicked = true;
                         }
                         ui.separator();
-                        ui.weak(format!("Источник: {provider_label} · Ctrl+Enter — озвучить"));
+                        ui.weak(format!(
+                            "Источник: {provider_label} · Ctrl+Enter — озвучить"
+                        ));
                     });
                 });
             });
@@ -938,12 +955,13 @@ impl OpenSpeechApp {
                         if only_favorites && !self.favorite_voices.contains(&voice.unique_key()) {
                             return false;
                         }
-                        if let Some(target_provider) = provider_filter {
-                            if voice.provider != target_provider {
-                                return false;
-                            }
+                        if let Some(target_provider) = provider_filter
+                            && voice.provider != target_provider
+                        {
+                            return false;
                         }
-                        if language_filter != "Все" && voice.language_display() != language_filter {
+                        if language_filter != "Все" && voice.language_display() != language_filter
+                        {
                             return false;
                         }
                         if query_lower.is_empty() {
@@ -1082,13 +1100,14 @@ impl OpenSpeechApp {
             } else {
                 "Озвучить"
             };
-            let speak_button =
-                egui::Button::new(egui::RichText::new(speak_label).strong())
-                    .min_size(egui::vec2(130.0, 32.0));
+            let speak_button = egui::Button::new(egui::RichText::new(speak_label).strong())
+                .min_size(egui::vec2(130.0, 32.0));
 
             let speak_response = ui
                 .add_enabled(speak_enabled, speak_button)
-                .on_disabled_hover_text("Измените текст или выберите другой голос для новой озвучки");
+                .on_disabled_hover_text(
+                    "Измените текст или выберите другой голос для новой озвучки",
+                );
             if speak_response.clicked() {
                 self.start_synthesis(ctx);
             }
@@ -1116,13 +1135,12 @@ impl OpenSpeechApp {
                     egui::Button::new(save_label).min_size(egui::vec2(132.0, 32.0)),
                 )
                 .clicked()
+                && let Some(bytes) = self.last_audio.clone()
             {
-                if let Some(bytes) = self.last_audio.clone() {
-                    let voice_label = self.last_audio_voice.clone();
-                    let format = self.export_format;
-                    let speed = self.speed;
-                    self.save_audio_dialog(ctx, bytes, voice_label, format, speed);
-                }
+                let voice_label = self.last_audio_voice.clone();
+                let format = self.export_format;
+                let speed = self.speed;
+                self.save_audio_dialog(ctx, bytes, voice_label, format, speed);
             }
         });
 
@@ -1135,10 +1153,10 @@ impl OpenSpeechApp {
                     .fixed_decimals(2)
                     .show_value(true),
             );
-            if volume_response.changed() {
-                if let Some(player) = &self.audio_player {
-                    player.set_volume(self.volume);
-                }
+            if volume_response.changed()
+                && let Some(player) = &self.audio_player
+            {
+                player.set_volume(self.volume);
             }
 
             ui.add_space(12.0);
@@ -1149,10 +1167,10 @@ impl OpenSpeechApp {
                     .suffix("x")
                     .show_value(true),
             );
-            if speed_response.changed() {
-                if let Some(player) = &self.audio_player {
-                    player.set_speed(self.speed);
-                }
+            if speed_response.changed()
+                && let Some(player) = &self.audio_player
+            {
+                player.set_speed(self.speed);
             }
 
             if ui.small_button("1.0x").clicked() {
@@ -1168,7 +1186,8 @@ impl OpenSpeechApp {
         ui.horizontal(|ui| {
             ui.label(egui::RichText::new("История сессии").strong().size(14.0));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if !self.history.is_empty() && ui.small_button("Очистить историю").clicked() {
+                if !self.history.is_empty() && ui.small_button("Очистить историю").clicked()
+                {
                     self.history.clear();
                 }
             });
@@ -1283,96 +1302,103 @@ impl OpenSpeechApp {
                 ui.separator();
 
                 // Секция 1: Свой репозиторий или поиск на HF Hub
-                ui.collapsing("Загрузить из произвольного репозитория или найти на Hugging Face Hub", |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label("Репозиторий:");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.hf_custom_repo_input)
-                                .hint_text("например: rhasspy/piper-voices или автор/модель")
-                                .desired_width(290.0),
-                        );
-                        if ui
-                            .add_enabled(!is_busy, egui::Button::new("Проверить файлы"))
-                            .clicked()
-                        {
-                            inspect_repo_request = Some(self.hf_custom_repo_input.clone());
-                        }
-                    });
+                ui.collapsing(
+                    "Загрузить из произвольного репозитория или найти на Hugging Face Hub",
+                    |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label("Репозиторий:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.hf_custom_repo_input)
+                                    .hint_text("например: rhasspy/piper-voices или автор/модель")
+                                    .desired_width(290.0),
+                            );
+                            if ui
+                                .add_enabled(!is_busy, egui::Button::new("Проверить файлы"))
+                                .clicked()
+                            {
+                                inspect_repo_request = Some(self.hf_custom_repo_input.clone());
+                            }
+                        });
 
-                    ui.add_space(4.0);
-
-                    ui.horizontal(|ui| {
-                        ui.label("Поиск Hub:");
-                        ui.add(
-                            egui::TextEdit::singleline(&mut self.hf_hub_search_query)
-                                .hint_text("Запрос (например: piper russian)")
-                                .desired_width(290.0),
-                        );
-                        if ui
-                            .add_enabled(!is_busy, egui::Button::new("Искать на HF"))
-                            .clicked()
-                        {
-                            search_repos_request = true;
-                        }
-                    });
-
-                    if !self.hf_hub_repos.is_empty() {
                         ui.add_space(4.0);
-                        ui.weak("Найденные репозитории (нажмите, чтобы посмотреть .onnx модели):");
-                        egui::ScrollArea::vertical()
-                            .id_salt("hf_hub_repos_scroll")
-                            .max_height(90.0)
-                            .show(ui, |ui| {
-                                for repo in &self.hf_hub_repos {
-                                    ui.horizontal(|ui| {
-                                        if ui
-                                            .add_enabled(
-                                                !is_busy,
-                                                egui::Button::new(&repo.repo_id).small(),
-                                            )
-                                            .clicked()
-                                        {
-                                            self.hf_custom_repo_input = repo.repo_id.clone();
-                                            inspect_repo_request = Some(repo.repo_id.clone());
+
+                        ui.horizontal(|ui| {
+                            ui.label("Поиск Hub:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.hf_hub_search_query)
+                                    .hint_text("Запрос (например: piper russian)")
+                                    .desired_width(290.0),
+                            );
+                            if ui
+                                .add_enabled(!is_busy, egui::Button::new("Искать на HF"))
+                                .clicked()
+                            {
+                                search_repos_request = true;
+                            }
+                        });
+
+                        if !self.hf_hub_repos.is_empty() {
+                            ui.add_space(4.0);
+                            ui.weak(
+                                "Найденные репозитории (нажмите, чтобы посмотреть .onnx модели):",
+                            );
+                            egui::ScrollArea::vertical()
+                                .id_salt("hf_hub_repos_scroll")
+                                .max_height(90.0)
+                                .show(ui, |ui| {
+                                    for repo in &self.hf_hub_repos {
+                                        ui.horizontal(|ui| {
+                                            if ui
+                                                .add_enabled(
+                                                    !is_busy,
+                                                    egui::Button::new(&repo.repo_id).small(),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.hf_custom_repo_input = repo.repo_id.clone();
+                                                inspect_repo_request = Some(repo.repo_id.clone());
+                                            }
+                                            ui.weak(format!(
+                                                "↓ {} · ♥ {}",
+                                                repo.downloads, repo.likes
+                                            ));
+                                        });
+                                    }
+                                });
+                        }
+
+                        if !self.hf_custom_models.is_empty() {
+                            ui.add_space(4.0);
+                            ui.label(
+                                egui::RichText::new("Найденные модели в репозитории:").strong(),
+                            );
+                            for model in &self.hf_custom_models {
+                                let is_installed = installed_ids.contains(&model.id);
+                                let size_mb = model.size_bytes as f64 / (1024.0 * 1024.0);
+                                ui.horizontal(|ui| {
+                                    ui.label(&model.name);
+                                    if model.size_bytes > 0 {
+                                        ui.weak(format!("{size_mb:.1} МБ"));
+                                    }
+                                    if is_installed {
+                                        if ui.small_button("Выбрать").clicked() {
+                                            select_request =
+                                                Some((model.id.clone(), model.name.clone()));
                                         }
-                                        ui.weak(format!(
-                                            "↓ {} · ♥ {}",
-                                            repo.downloads, repo.likes
-                                        ));
-                                    });
-                                }
-                            });
-                    }
-
-                    if !self.hf_custom_models.is_empty() {
-                        ui.add_space(4.0);
-                        ui.label(egui::RichText::new("Найденные модели в репозитории:").strong());
-                        for model in &self.hf_custom_models {
-                            let is_installed = installed_ids.contains(&model.id);
-                            let size_mb = model.size_bytes as f64 / (1024.0 * 1024.0);
-                            ui.horizontal(|ui| {
-                                ui.label(&model.name);
-                                if model.size_bytes > 0 {
-                                    ui.weak(format!("{size_mb:.1} МБ"));
-                                }
-                                if is_installed {
-                                    if ui.small_button("Выбрать").clicked() {
-                                        select_request =
-                                            Some((model.id.clone(), model.name.clone()));
+                                        if ui.small_button("Удалить").clicked() {
+                                            delete_request = Some(model.id.clone());
+                                        }
+                                    } else if ui
+                                        .add_enabled(!is_busy, egui::Button::new("Скачать").small())
+                                        .clicked()
+                                    {
+                                        download_request = Some(model.clone());
                                     }
-                                    if ui.small_button("Удалить").clicked() {
-                                        delete_request = Some(model.id.clone());
-                                    }
-                                } else if ui
-                                    .add_enabled(!is_busy, egui::Button::new("Скачать").small())
-                                    .clicked()
-                                {
-                                    download_request = Some(model.clone());
-                                }
-                            });
+                                });
+                            }
                         }
-                    }
-                });
+                    },
+                );
 
                 ui.add_space(6.0);
 
@@ -1540,8 +1566,7 @@ impl eframe::App for OpenSpeechApp {
         self.poll_save_events();
 
         let ctrl_enter = ctx.input(|input| {
-            (input.modifiers.ctrl || input.modifiers.command)
-                && input.key_pressed(egui::Key::Enter)
+            (input.modifiers.ctrl || input.modifiers.command) && input.key_pressed(egui::Key::Enter)
         });
         if ctrl_enter {
             self.start_synthesis(ctx);
@@ -1662,8 +1687,11 @@ fn draw_icon_button(ui: &mut egui::Ui, enabled: bool, kind: IconKind) -> egui::R
                     egui::pos2(right_x, center.y),
                     egui::pos2(left_x, center.y + half_h),
                 ];
-                ui.painter()
-                    .add(egui::Shape::convex_polygon(points, icon_color, egui::Stroke::NONE));
+                ui.painter().add(egui::Shape::convex_polygon(
+                    points,
+                    icon_color,
+                    egui::Stroke::NONE,
+                ));
             }
             IconKind::Stop => {
                 let stop_rect = egui::Rect::from_center_size(center, egui::vec2(10.0, 10.0));
@@ -1682,7 +1710,9 @@ fn last_text_file_path() -> Option<PathBuf> {
         if let Ok(app_data) = std::env::var("APPDATA") {
             let trimmed = app_data.trim();
             if !trimmed.is_empty() {
-                let config_path = PathBuf::from(trimmed).join("openspeech").join("last_text.txt");
+                let config_path = PathBuf::from(trimmed)
+                    .join("openspeech")
+                    .join("last_text.txt");
                 return Some(config_path);
             }
         }
@@ -1705,7 +1735,9 @@ fn last_text_file_path() -> Option<PathBuf> {
         if let Ok(xdg_config) = std::env::var("XDG_CONFIG_HOME") {
             let trimmed = xdg_config.trim();
             if !trimmed.is_empty() {
-                let config_path = PathBuf::from(trimmed).join("openspeech").join("last_text.txt");
+                let config_path = PathBuf::from(trimmed)
+                    .join("openspeech")
+                    .join("last_text.txt");
                 return Some(config_path);
             }
         }

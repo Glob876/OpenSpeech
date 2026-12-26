@@ -1,11 +1,11 @@
 Unicode true
 
 !ifndef APP_VERSION
-  !define APP_VERSION "0.1.0"
+  !define APP_VERSION "0.1.0-beta.1"
 !endif
 
 !ifndef DISPLAY_VERSION
-  !define DISPLAY_VERSION "Alpha 0.1.0"
+  !define DISPLAY_VERSION "Beta 0.1.0-beta.1"
 !endif
 
 !ifndef DIST_DIR

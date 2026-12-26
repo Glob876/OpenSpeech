@@ -112,13 +112,7 @@ fn resolve_bundle_path(
         _ => Vec::new(),
     };
 
-    for candidate in candidates {
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-
-    None
+    candidates.into_iter().find(|candidate| candidate.is_file())
 }
 
 fn compute_fnv1a_64_hex(bytes: &[u8]) -> String {

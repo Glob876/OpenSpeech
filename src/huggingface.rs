@@ -146,8 +146,9 @@ pub fn openspeech_data_dir() -> Option<PathBuf> {
 }
 
 fn hf_models_root_dir() -> Result<PathBuf, String> {
-    let data_dir = openspeech_data_dir()
-        .ok_or_else(|| "Не удалось определить домашнюю директорию для хранения моделей".to_string())?;
+    let data_dir = openspeech_data_dir().ok_or_else(|| {
+        "Не удалось определить домашнюю директорию для хранения моделей".to_string()
+    })?;
     Ok(data_dir.join("hf_models"))
 }
 
@@ -158,10 +159,10 @@ fn local_piper_binary_path() -> Option<PathBuf> {
 }
 
 pub fn find_piper_binary() -> Option<PathBuf> {
-    if let Some(local_path) = local_piper_binary_path() {
-        if local_path.is_file() {
-            return Some(local_path);
-        }
+    if let Some(local_path) = local_piper_binary_path()
+        && local_path.is_file()
+    {
+        return Some(local_path);
     }
 
     #[cfg(target_os = "windows")]
@@ -178,13 +179,13 @@ pub fn find_piper_binary() -> Option<PathBuf> {
 
     #[cfg(not(target_os = "windows"))]
     {
-        if let Ok(output) = Command::new("which").arg("piper").output() {
-            if output.status.success() {
-                let stdout = String::from_utf8_lossy(&output.stdout);
-                let trimmed = stdout.trim();
-                if !trimmed.is_empty() {
-                    return Some(PathBuf::from(trimmed));
-                }
+        if let Ok(output) = Command::new("which").arg("piper").output()
+            && output.status.success()
+        {
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            let trimmed = stdout.trim();
+            if !trimmed.is_empty() {
+                return Some(PathBuf::from(trimmed));
             }
         }
     }
@@ -236,7 +237,8 @@ pub fn fetch_piper_voices_catalog() -> Result<Vec<HfModelEntry>, String> {
             continue;
         };
 
-        let language_display = map_piper_language_to_ru(&item.language.name_english, &item.language.code);
+        let language_display =
+            map_piper_language_to_ru(&item.language.name_english, &item.language.code);
         let display_name = format!("{} ({})", capitalize_first(&item.name), item.quality);
 
         entries.push(HfModelEntry {
@@ -309,7 +311,10 @@ pub fn inspect_hf_repo_models(repo_id: &str) -> Result<Vec<HfModelEntry>, String
         .trim_end_matches('/');
 
     if clean_repo.is_empty() || !clean_repo.contains('/') {
-        return Err("Укажите репозиторий в формате автор/название (например: rhasspy/piper-voices)".to_string());
+        return Err(
+            "Укажите репозиторий в формате автор/название (например: rhasspy/piper-voices)"
+                .to_string(),
+        );
     }
 
     let client = build_hf_client(25)?;
@@ -322,7 +327,9 @@ pub fn inspect_hf_repo_models(repo_id: &str) -> Result<Vec<HfModelEntry>, String
 
     if !response.status().is_success() {
         let status = response.status();
-        return Err(format!("Репозиторий {clean_repo} недоступен (код {status})"));
+        return Err(format!(
+            "Репозиторий {clean_repo} недоступен (код {status})"
+        ));
     }
 
     let model_info: HfApiModelInfo = response
@@ -492,7 +499,10 @@ where
     Ok(binary_path)
 }
 
-pub fn download_hf_model<F>(entry: &HfModelEntry, mut on_status: F) -> Result<HfInstalledModel, String>
+pub fn download_hf_model<F>(
+    entry: &HfModelEntry,
+    mut on_status: F,
+) -> Result<HfInstalledModel, String>
 where
     F: FnMut(String),
 {
@@ -560,7 +570,9 @@ fn download_file_to_disk(client: &Client, url: &str, dest_path: &Path) -> Result
 
     if !response.status().is_success() {
         let status = response.status();
-        return Err(format!("Hugging Face вернул код {status} при скачивании файла"));
+        return Err(format!(
+            "Hugging Face вернул код {status} при скачивании файла"
+        ));
     }
 
     let temp_path = dest_path.with_extension("part");
@@ -627,8 +639,9 @@ pub fn delete_installed_model(model_id: &str) -> Result<(), String> {
 }
 
 pub fn synthesize_with_piper(model: &HfInstalledModel, text: &str) -> Result<Vec<u8>, String> {
-    let piper_bin = find_piper_binary()
-        .ok_or_else(|| "Движок Piper не установлен. Перекачайте модель из окна Hugging Face.".to_string())?;
+    let piper_bin = find_piper_binary().ok_or_else(|| {
+        "Движок Piper не установлен. Перекачайте модель из окна Hugging Face.".to_string()
+    })?;
     logger::info(format!(
         "Запуск Piper TTS: bin={}, model={}, text_bytes={}",
         piper_bin.display(),
@@ -640,7 +653,8 @@ pub fn synthesize_with_piper(model: &HfInstalledModel, text: &str) -> Result<Vec
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let output_wav_path = std::env::temp_dir().join(format!("openspeech_piper_{unique_suffix}.wav"));
+    let output_wav_path =
+        std::env::temp_dir().join(format!("openspeech_piper_{unique_suffix}.wav"));
 
     let mut command = Command::new(&piper_bin);
     command
@@ -791,7 +805,10 @@ mod tests {
     #[test]
     fn sanitize_id_replaces_unsafe_chars() {
         assert_eq!(sanitize_id_for_path("author/model:v1"), "author_model_v1");
-        assert_eq!(sanitize_id_for_path("ru_RU-dmitri-medium"), "ru_RU-dmitri-medium");
+        assert_eq!(
+            sanitize_id_for_path("ru_RU-dmitri-medium"),
+            "ru_RU-dmitri-medium"
+        );
     }
 
     #[test]
