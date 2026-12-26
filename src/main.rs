@@ -1727,7 +1727,7 @@ fn last_text_file_path() -> Option<PathBuf> {
             .join("Roaming")
             .join("openspeech")
             .join("last_text.txt");
-        return Some(fallback_path);
+        Some(fallback_path)
     }
 
     #[cfg(not(target_os = "windows"))]
@@ -1790,12 +1790,12 @@ fn cyrillic_font_candidate_paths() -> Vec<PathBuf> {
     {
         let windows_dir = std::env::var("WINDIR").unwrap_or_else(|_| "C:\\Windows".to_string());
         let fonts_dir = PathBuf::from(windows_dir).join("Fonts");
-        return vec![
+        vec![
             fonts_dir.join("segoeui.ttf"),
             fonts_dir.join("arial.ttf"),
             fonts_dir.join("tahoma.ttf"),
             fonts_dir.join("DejaVuSans.ttf"),
-        ];
+        ]
     }
 
     #[cfg(not(target_os = "windows"))]

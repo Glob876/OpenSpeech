@@ -41,7 +41,7 @@ pub fn openspeech_logs_dir() -> Option<PathBuf> {
             .join("Local")
             .join("openspeech")
             .join("logs");
-        return Some(fallback_dir);
+        Some(fallback_dir)
     }
 
     #[cfg(target_os = "macos")]
@@ -55,7 +55,7 @@ pub fn openspeech_logs_dir() -> Option<PathBuf> {
             .join("Library")
             .join("Logs")
             .join("OpenSpeech");
-        return Some(logs_dir);
+        Some(logs_dir)
     }
 
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
@@ -174,13 +174,13 @@ fn spawn_file_manager(dir_path: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "windows")]
     {
         Command::new("explorer").arg(dir_path).spawn()?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
     {
         Command::new("open").arg(dir_path).spawn()?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]

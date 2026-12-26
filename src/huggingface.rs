@@ -123,7 +123,7 @@ pub fn openspeech_data_dir() -> Option<PathBuf> {
             .join("AppData")
             .join("Local")
             .join("openspeech");
-        return Some(fallback_dir);
+        Some(fallback_dir)
     }
 
     #[cfg(not(target_os = "windows"))]

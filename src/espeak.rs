@@ -329,12 +329,12 @@ fn find_binary_inside_dir(root_dir: &Path) -> Option<PathBuf> {
 }
 
 fn is_runnable_binary(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
-
     #[cfg(unix)]
     {
+        if !path.is_file() {
+            return false;
+        }
+
         use std::os::unix::fs::PermissionsExt;
         let Ok(metadata) = fs::metadata(path) else {
             return false;
@@ -345,7 +345,7 @@ fn is_runnable_binary(path: &Path) -> bool {
 
     #[cfg(not(unix))]
     {
-        true
+        path.is_file()
     }
 }
 
