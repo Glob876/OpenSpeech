@@ -7,6 +7,11 @@ and this project uses [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- macOS release packages for Apple Silicon (`aarch64-apple-darwin`) and Intel (`x86_64-apple-darwin`): `tar.gz` archives and ad-hoc signed `.app.zip` bundles.
+- Release workflow builds Linux, Windows, and macOS independently (`fail-fast: false`) and publishes whichever platform artifacts succeeded.
+
 ## [0.1.0-beta.1] - 2026-12-26
 
 First public beta. The crate version was previously `0.1.0` and labeled **Alpha 0.1.0** in the UI and packaging. This beta uses the numbered pre-release `0.1.0-beta.1` so later betas (`0.1.0-beta.2`, …) can ship before `0.1.0`.

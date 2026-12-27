@@ -31,6 +31,7 @@ OpenSpeech combines online TTS providers (defaulting to Amazon Polly's Russian *
 - **System font with Cyrillic glyphs** (for proper UI rendering):
   - Linux: Noto Sans (`/usr/share/fonts/noto/NotoSans-Regular.ttf`) or DejaVu Sans (`/usr/share/fonts/TTF/DejaVuSans.ttf`).
   - Windows: Segoe UI, Arial, Tahoma, or DejaVu Sans.
+  - macOS: the system UI fonts already include Cyrillic glyphs.
 
 On Linux, standard audio/GUI development libraries for `rodio`/`cpal` and `eframe` (e.g. ALSA dev headers) are required at build time.
 
@@ -57,6 +58,8 @@ cargo test --locked
 ```
 
 CI runs `cargo fmt --check`, Clippy (`-D warnings`), builds, and tests on Linux, Windows, and macOS (Intel).
+
+Tagged releases publish Linux x86_64 (AppImage and tar.gz), Windows x86_64 (NSIS installer and portable ZIP), and macOS Apple Silicon / Intel (`tar.gz` and `.app.zip`). macOS builds use an ad-hoc signature and are not notarized.
 
 ## CLI (`openspeech-cli`)
 
@@ -141,9 +144,11 @@ By default, OpenSpeech uses a system `ffmpeg` (or a binary placed next to the ex
 - **Last input text**:
   - Linux: `$XDG_CONFIG_HOME/openspeech/last_text.txt` (default: `~/.config/openspeech/last_text.txt`)
   - Windows: `%APPDATA%\openspeech\last_text.txt`
+  - macOS: `$XDG_CONFIG_HOME/openspeech/last_text.txt` (default: `~/.config/openspeech/last_text.txt`)
 - **Piper runtime, downloaded Hugging Face models (`hf_models/`), and extracted eSpeak NG bundle (`espeak-ng/`)**:
   - Linux: `$XDG_DATA_HOME/openspeech/` (default: `~/.local/share/openspeech/`)
   - Windows: `%LOCALAPPDATA%\openspeech\` (fallback: `%APPDATA%\openspeech\`)
+  - macOS: `$XDG_DATA_HOME/openspeech/` (default: `~/.local/share/openspeech/`)
 - **Logs (`openspeech.log`, rotated to `openspeech.old.log` at 5 MB)**:
   - Linux: `$XDG_STATE_HOME/openspeech/logs/` (default: `~/.local/state/openspeech/logs/`)
   - Windows: `%LOCALAPPDATA%\openspeech\logs\` (fallback: `%APPDATA%\openspeech\logs\`)
