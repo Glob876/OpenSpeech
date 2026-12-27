@@ -1,8 +1,8 @@
 #[cfg(any(has_embedded_ffmpeg, unix, test))]
 use std::fs;
-use std::path::{Path, PathBuf};
 #[cfg(any(has_embedded_ffmpeg, test))]
 use std::path::Component;
+use std::path::{Path, PathBuf};
 
 use crate::huggingface::openspeech_data_dir;
 #[cfg(has_embedded_ffmpeg)]
@@ -196,9 +196,16 @@ fn extract_archive_bytes(archive_bytes: &[u8], destination_dir: &Path) -> Result
     Ok(())
 }
 
-#[cfg(all(has_embedded_ffmpeg, embedded_ffmpeg_is_zip, not(target_os = "windows")))]
+#[cfg(all(
+    has_embedded_ffmpeg,
+    embedded_ffmpeg_is_zip,
+    not(target_os = "windows")
+))]
 fn extract_archive_bytes(_archive_bytes: &[u8], _destination_dir: &Path) -> Result<(), String> {
-    Err("ZIP-бандл ffmpeg поддерживается только на Windows; для Linux/macOS используйте .tar.gz".to_string())
+    Err(
+        "ZIP-бандл ffmpeg поддерживается только на Windows; для Linux/macOS используйте .tar.gz"
+            .to_string(),
+    )
 }
 
 pub fn find_existing_ffmpeg_binary() -> Option<PathBuf> {
@@ -212,28 +219,24 @@ pub fn find_existing_ffmpeg_binary() -> Option<PathBuf> {
         }
     }
 
-    if let Some(install_dir) = embedded_install_dir() {
-        if let Some(binary_path) = find_binary_inside_dir(&install_dir) {
-            if is_runnable_binary(&binary_path) {
-                return Some(binary_path);
-            }
-        }
+    if let Some(install_dir) = embedded_install_dir()
+        && let Some(binary_path) = find_binary_inside_dir(&install_dir)
+        && is_runnable_binary(&binary_path)
+    {
+        return Some(binary_path);
     }
 
-    if let Ok(current_exe) = std::env::current_exe() {
-        if let Some(exe_dir) = current_exe.parent() {
-            let beside_candidates = [
-                exe_dir.join(FFMPEG_BINARY_NAME),
-                exe_dir.join("ffmpeg").join(FFMPEG_BINARY_NAME),
-                exe_dir
-                    .join("ffmpeg")
-                    .join("bin")
-                    .join(FFMPEG_BINARY_NAME),
-            ];
-            for candidate in beside_candidates {
-                if is_runnable_binary(&candidate) {
-                    return Some(candidate);
-                }
+    if let Ok(current_exe) = std::env::current_exe()
+        && let Some(exe_dir) = current_exe.parent()
+    {
+        let beside_candidates = [
+            exe_dir.join(FFMPEG_BINARY_NAME),
+            exe_dir.join("ffmpeg").join(FFMPEG_BINARY_NAME),
+            exe_dir.join("ffmpeg").join("bin").join(FFMPEG_BINARY_NAME),
+        ];
+        for candidate in beside_candidates {
+            if is_runnable_binary(&candidate) {
+                return Some(candidate);
             }
         }
     }
@@ -255,39 +258,32 @@ fn find_binary_inside_dir(root_dir: &Path) -> Option<PathBuf> {
         root_dir.join(FFMPEG_BINARY_NAME),
         root_dir.join("bin").join(FFMPEG_BINARY_NAME),
         root_dir.join("ffmpeg").join(FFMPEG_BINARY_NAME),
-        root_dir
-            .join("ffmpeg")
-            .join("bin")
-            .join(FFMPEG_BINARY_NAME),
+        root_dir.join("ffmpeg").join("bin").join(FFMPEG_BINARY_NAME),
     ];
 
-    for candidate in direct_candidates {
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-
-    None
+    direct_candidates
+        .into_iter()
+        .find(|candidate| candidate.is_file())
 }
 
 fn is_runnable_binary(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
-
     #[cfg(unix)]
     {
+        if !path.is_file() {
+            return false;
+        }
+
         use std::os::unix::fs::PermissionsExt;
         let Ok(metadata) = fs::metadata(path) else {
             return false;
         };
         let mode = metadata.permissions().mode();
-        return (mode & 0o111) != 0;
+        (mode & 0o111) != 0
     }
 
     #[cfg(not(unix))]
     {
-        true
+        path.is_file()
     }
 }
 
@@ -325,7 +321,8 @@ mod tests {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|duration| duration.as_nanos())
             .unwrap_or(0);
-        let temp_root = std::env::temp_dir().join(format!("openspeech_ffmpeg_test_{unique_suffix}"));
+        let temp_root =
+            std::env::temp_dir().join(format!("openspeech_ffmpeg_test_{unique_suffix}"));
         let bin_dir = temp_root.join("bin");
         fs::create_dir_all(&bin_dir).expect("create bin dir");
         let binary_path = bin_dir.join(FFMPEG_BINARY_NAME);

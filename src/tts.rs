@@ -21,6 +21,9 @@ const AUDIO_RANGE_CHUNK_BYTES: usize = 12 * 1024;
 const AUDIO_RANGE_MAX_RETRIES: usize = 3;
 const MAX_DOWNLOAD_AUDIO_BYTES: usize = 50 * 1024 * 1024;
 
+/// `(bytes, optional Content-Range (start, end, total), is_full_body)`
+type RangeDownloadChunk = (Vec<u8>, Option<(usize, usize, usize)>, bool);
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, Hash, Default)]
 pub enum TtsProvider {
     #[default]
@@ -619,9 +622,9 @@ fn download_audio_bytes_with_fallback(audio_url: &str) -> Result<Vec<u8>, String
 
     let first_attempt = download_audio_full(&audio_client, audio_url);
     match first_attempt {
-        Ok(bytes) => return Ok(bytes),
+        Ok(bytes) => Ok(bytes),
         Err(AudioDownloadError::HttpStatus(status)) => {
-            return Err(format!("Не удалось скачать MP3 (код {status})"));
+            Err(format!("Не удалось скачать MP3 (код {status})"))
         }
         Err(AudioDownloadError::Transfer(first_reason)) => {
             logger::warn(format!(
@@ -680,13 +683,13 @@ fn download_audio_full(client: &Client, audio_url: &str) -> Result<Vec<u8>, Audi
         ));
     }
 
-    if let Some(expected) = expected_length {
-        if (audio_bytes.len() as u64) < expected {
-            let received = audio_bytes.len();
-            return Err(AudioDownloadError::Transfer(format!(
-                "получено только {received} из {expected} байт"
-            )));
-        }
+    if let Some(expected) = expected_length
+        && (audio_bytes.len() as u64) < expected
+    {
+        let received = audio_bytes.len();
+        return Err(AudioDownloadError::Transfer(format!(
+            "получено только {received} из {expected} байт"
+        )));
     }
 
     Ok(audio_bytes.to_vec())
@@ -711,7 +714,7 @@ fn download_audio_via_range(client: &Client, audio_url: &str) -> Result<Vec<u8>,
 
         let range_value = format!("bytes={offset}-{requested_end}");
         let mut last_error = String::new();
-        let mut received_chunk: Option<(Vec<u8>, Option<(usize, usize, usize)>, bool)> = None;
+        let mut received_chunk: Option<RangeDownloadChunk> = None;
 
         for attempt in 0..AUDIO_RANGE_MAX_RETRIES {
             if attempt > 0 {
@@ -761,7 +764,10 @@ fn download_audio_via_range(client: &Client, audio_url: &str) -> Result<Vec<u8>,
                 .and_then(|value| value.to_str().ok())
                 .map(|value| value.to_string());
 
-            let parsed_range = match content_range_header.as_deref().and_then(parse_content_range_total) {
+            let parsed_range = match content_range_header
+                .as_deref()
+                .and_then(parse_content_range_total)
+            {
                 Some(parsed) => parsed,
                 None => {
                     return Err("сервер вернул 206 без корректного Content-Range".to_string());
@@ -880,10 +886,10 @@ fn floor_char_boundary(text: &str, max_bytes: usize) -> usize {
 }
 
 fn find_best_split_point(candidate: &str) -> Option<usize> {
-    if let Some(newline_pos) = candidate.rfind('\n') {
-        if newline_pos > 0 {
-            return Some(newline_pos + 1);
-        }
+    if let Some(newline_pos) = candidate.rfind('\n')
+        && newline_pos > 0
+    {
+        return Some(newline_pos + 1);
     }
 
     let sentence_endings = [". ", "! ", "? ", "; ", "… "];
@@ -898,16 +904,16 @@ fn find_best_split_point(candidate: &str) -> Option<usize> {
         }
     }
 
-    if let Some(split_index) = best_sentence_split {
-        if split_index >= candidate.len() / 3 {
-            return Some(split_index);
-        }
+    if let Some(split_index) = best_sentence_split
+        && split_index >= candidate.len() / 3
+    {
+        return Some(split_index);
     }
 
-    if let Some(space_pos) = candidate.rfind(char::is_whitespace) {
-        if space_pos > 0 {
-            return Some(space_pos + 1);
-        }
+    if let Some(space_pos) = candidate.rfind(char::is_whitespace)
+        && space_pos > 0
+    {
+        return Some(space_pos + 1);
     }
 
     None
@@ -965,7 +971,10 @@ where
             request_google_direct_chunk(&client, &voice.vid, chunk_text)?
         } else {
             let service_name = voice.provider.lazypy_service_name().ok_or_else(|| {
-                format!("Провайдер {} не поддерживает онлайн-синтез", voice.provider.display_name())
+                format!(
+                    "Провайдер {} не поддерживает онлайн-синтез",
+                    voice.provider.display_name()
+                )
             })?;
             request_lazypy_chunk(&client, service_name, &voice.vid, chunk_text)?
         };
@@ -1011,9 +1020,12 @@ fn request_google_direct_chunk(
         return Err(format!("Google TTS вернул код {status}"));
     }
 
-    let bytes = response
-        .bytes()
-        .map_err(|error| format!("Ошибка чтения аудио Google TTS: {}", format_error_chain(&error)))?;
+    let bytes = response.bytes().map_err(|error| {
+        format!(
+            "Ошибка чтения аудио Google TTS: {}",
+            format_error_chain(&error)
+        )
+    })?;
 
     if bytes.is_empty() {
         return Err("Google TTS вернул пустой ответ".to_string());
@@ -1048,7 +1060,9 @@ fn request_lazypy_chunk(
 
     if !response.status().is_success() {
         let status = response.status();
-        return Err(format!("Сервер озвучки ({service_name}) вернул код {status}"));
+        return Err(format!(
+            "Сервер озвучки ({service_name}) вернул код {status}"
+        ));
     }
 
     let api_response: TtsApiResponse = response.json().map_err(|error| {
@@ -1062,7 +1076,9 @@ fn request_lazypy_chunk(
         let reason = api_response
             .error_msg
             .unwrap_or_else(|| "неизвестная ошибка сервиса".to_string());
-        return Err(format!("Сервис {service_name} не смог озвучить текст: {reason}"));
+        return Err(format!(
+            "Сервис {service_name} не смог озвучить текст: {reason}"
+        ));
     }
 
     let audio_url = api_response

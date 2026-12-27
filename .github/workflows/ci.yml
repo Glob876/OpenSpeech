@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  fmt:
+    name: rustfmt
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt
+
+      - name: Check formatting
+        run: cargo fmt --all --check
+
+  check:
+    name: check (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # macos-latest is arm64 and recently failed to acquire a hosted runner.
+        os: [ubuntu-latest, windows-latest, macos-26-intel]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libasound2-dev \
+            libgtk-3-dev \
+            libxkbcommon-dev \
+            libwayland-dev \
+            libegl1-mesa-dev \
+            libgl1-mesa-dev \
+            pkg-config \
+            ffmpeg
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - name: Cache Cargo registry & build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Clippy (GUI + CLI)
+        run: cargo clippy --locked --all-targets --all-features -- -D warnings
+
+      - name: Clippy (CLI only)
+        run: cargo clippy --locked --all-targets --no-default-features -- -D warnings
+
+      - name: Build GUI and CLI
+        run: cargo build --locked --bins
+
+      - name: Build CLI without GUI features
+        run: cargo build --locked --no-default-features --bin openspeech-cli
+
+      - name: Run tests
+        run: cargo test --locked --all-targets
+
+      - name: Run CLI-only tests
+        run: cargo test --locked --no-default-features --lib --bin openspeech-cli

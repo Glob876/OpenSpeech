@@ -41,7 +41,7 @@ pub fn openspeech_logs_dir() -> Option<PathBuf> {
             .join("Local")
             .join("openspeech")
             .join("logs");
-        return Some(fallback_dir);
+        Some(fallback_dir)
     }
 
     #[cfg(target_os = "macos")]
@@ -55,7 +55,7 @@ pub fn openspeech_logs_dir() -> Option<PathBuf> {
             .join("Library")
             .join("Logs")
             .join("OpenSpeech");
-        return Some(logs_dir);
+        Some(logs_dir)
     }
 
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
@@ -95,12 +95,11 @@ pub fn init() -> Option<PathBuf> {
 
     let _ = LOGGER_STATE.set(Mutex::new(initial_state));
 
-    if let Some(mutex) = LOGGER_STATE.get() {
-        if let Ok(state) = mutex.lock() {
-            if state.file.is_some() {
-                return Some(state.log_file_path.clone());
-            }
-        }
+    if let Some(mutex) = LOGGER_STATE.get()
+        && let Ok(state) = mutex.lock()
+        && state.file.is_some()
+    {
+        return Some(state.log_file_path.clone());
     }
 
     Some(log_file_path)
@@ -116,19 +115,19 @@ pub fn install_panic_hook() {
 }
 
 pub fn log_file_path() -> Option<PathBuf> {
-    if let Some(mutex) = LOGGER_STATE.get() {
-        if let Ok(state) = mutex.lock() {
-            return Some(state.log_file_path.clone());
-        }
+    if let Some(mutex) = LOGGER_STATE.get()
+        && let Ok(state) = mutex.lock()
+    {
+        return Some(state.log_file_path.clone());
     }
     openspeech_logs_dir().map(|dir| dir.join(LOG_FILE_NAME))
 }
 
 pub fn log_dir_path() -> Option<PathBuf> {
-    if let Some(mutex) = LOGGER_STATE.get() {
-        if let Ok(state) = mutex.lock() {
-            return Some(state.log_dir.clone());
-        }
+    if let Some(mutex) = LOGGER_STATE.get()
+        && let Ok(state) = mutex.lock()
+    {
+        return Some(state.log_dir.clone());
     }
     openspeech_logs_dir()
 }
@@ -149,8 +148,12 @@ pub fn open_logs_dir() -> Result<PathBuf, String> {
     let logs_dir = log_dir_path()
         .ok_or_else(|| "Не удалось определить папку логов для текущей системы".to_string())?;
 
-    fs::create_dir_all(&logs_dir)
-        .map_err(|err| format!("Не удалось создать папку логов ({}): {err}", logs_dir.display()))?;
+    fs::create_dir_all(&logs_dir).map_err(|err| {
+        format!(
+            "Не удалось создать папку логов ({}): {err}",
+            logs_dir.display()
+        )
+    })?;
 
     info(format!("Открытие папки логов: {}", logs_dir.display()));
 
@@ -171,13 +174,13 @@ fn spawn_file_manager(dir_path: &Path) -> std::io::Result<()> {
     #[cfg(target_os = "windows")]
     {
         Command::new("explorer").arg(dir_path).spawn()?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(target_os = "macos")]
     {
         Command::new("open").arg(dir_path).spawn()?;
-        return Ok(());
+        Ok(())
     }
 
     #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
@@ -190,12 +193,12 @@ fn spawn_file_manager(dir_path: &Path) -> std::io::Result<()> {
 fn open_log_file_with_rotation(logs_dir: &Path, log_file_path: &Path) -> std::io::Result<File> {
     fs::create_dir_all(logs_dir)?;
 
-    if let Ok(metadata) = fs::metadata(log_file_path) {
-        if metadata.len() >= MAX_LOG_SIZE_BYTES {
-            let old_log_path = logs_dir.join(OLD_LOG_FILE_NAME);
-            let _ = fs::remove_file(&old_log_path);
-            let _ = fs::rename(log_file_path, &old_log_path);
-        }
+    if let Ok(metadata) = fs::metadata(log_file_path)
+        && metadata.len() >= MAX_LOG_SIZE_BYTES
+    {
+        let old_log_path = logs_dir.join(OLD_LOG_FILE_NAME);
+        let _ = fs::remove_file(&old_log_path);
+        let _ = fs::rename(log_file_path, &old_log_path);
     }
 
     OpenOptions::new()
@@ -255,8 +258,8 @@ mod tests {
         let temp_dir = std::env::temp_dir().join(format!("openspeech_logger_test_{unique_suffix}"));
         let log_path = temp_dir.join(LOG_FILE_NAME);
 
-        let mut file = open_log_file_with_rotation(&temp_dir, &log_path)
-            .expect("should create temp log file");
+        let mut file =
+            open_log_file_with_rotation(&temp_dir, &log_path).expect("should create temp log file");
         file.write_all(b"hello log\n").expect("should write log");
         file.flush().expect("should flush log");
         drop(file);

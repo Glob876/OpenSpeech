@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (for example v0.1.0-alpha)"
+        description: "Release tag (for example v0.1.0-beta.1)"
         required: true
         type: string
 
@@ -53,10 +53,10 @@ jobs:
           echo "version=${CLEAN_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Build release binaries
-        run: cargo build --release --bins
+        run: cargo build --release --locked --bins
 
       - name: Run tests
-        run: cargo test
+        run: cargo test --locked
 
       - name: Package Linux tar.gz
         run: |
@@ -131,7 +131,7 @@ jobs:
           echo "version=${CLEAN_VERSION}" >> "$GITHUB_OUTPUT"
 
       - name: Build release binaries
-        run: cargo build --release --bins
+        run: cargo build --release --locked --bins
 
       - name: Prepare Windows staging directory
         shell: pwsh
@@ -168,7 +168,7 @@ jobs:
           $ver = "${{ steps.version.outputs.version }}"
           $out = (Resolve-Path "dist\windows").Path + "\OpenSpeech-$ver-windows-x86_64-setup.exe"
           $distDir = (Resolve-Path "dist\win-stage").Path
-          makensis /DAPP_VERSION="$ver" /DDISPLAY_VERSION="Alpha 0.1.0" /DDIST_DIR="$distDir" /DOUTPUT_FILE="$out" packaging\windows\installer.nsi
+          makensis /DAPP_VERSION="$ver" /DDISPLAY_VERSION="Beta $ver" /DDIST_DIR="$distDir" /DOUTPUT_FILE="$out" packaging\windows\installer.nsi
 
       - name: Upload Windows artifacts
         uses: actions/upload-artifact@v4
@@ -194,11 +194,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ github.event.inputs.tag || github.ref_name }}
-          name: OpenSpeech Alpha 0.1.0
+          name: OpenSpeech Beta ${{ github.event.inputs.tag || github.ref_name }}
           prerelease: true
           generate_release_notes: true
           body: |
-            Первый альфа-релиз **OpenSpeech Alpha 0.1.0**.
+            Бета-релиз **OpenSpeech ${{ github.event.inputs.tag || github.ref_name }}**.
 
             ### Файлы
             - **Linux x86_64 (AppImage):** `OpenSpeech-*-linux-x86_64.AppImage` — запустите напрямую после `chmod +x`.

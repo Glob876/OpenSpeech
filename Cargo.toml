@@ -1,9 +1,14 @@
 [package]
 name = "openspeech"
-version = "0.1.0"
+version = "0.1.0-beta.1"
 edition = "2024"
+rust-version = "1.88"
 license = "MIT"
 description = "OpenSpeech — настольное и CLI приложение для озвучки текста голосом Бот Максим и другими голосами Amazon Polly"
+readme = "README.md"
+repository = "https://github.com/Glob876/OpenSpeech"
+keywords = ["tts", "text-to-speech", "egui", "piper", "espeak"]
+categories = ["multimedia::audio", "command-line-utilities"]
 default-run = "openspeech"
 
 [features]

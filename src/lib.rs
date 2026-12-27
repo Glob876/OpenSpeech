@@ -26,15 +26,16 @@ pub fn write_audio_file_verified(path: &Path, bytes: &[u8]) -> Result<u64, Strin
         return Err("Попытка сохранить пустой файл (0 Б) остановлена".to_string());
     }
 
-    if let Some(parent_dir) = path.parent() {
-        if !parent_dir.as_os_str().is_empty() && !parent_dir.exists() {
-            fs::create_dir_all(parent_dir)
-                .map_err(|error| format!("Не удалось создать папку для файла: {error}"))?;
-        }
+    if let Some(parent_dir) = path.parent()
+        && !parent_dir.as_os_str().is_empty()
+        && !parent_dir.exists()
+    {
+        fs::create_dir_all(parent_dir)
+            .map_err(|error| format!("Не удалось создать папку для файла: {error}"))?;
     }
 
-    let mut file = File::create(path)
-        .map_err(|error| format!("Не удалось создать файл: {error}"))?;
+    let mut file =
+        File::create(path).map_err(|error| format!("Не удалось создать файл: {error}"))?;
     file.write_all(bytes)
         .map_err(|error| format!("Не удалось записать данные в файл: {error}"))?;
     file.flush()

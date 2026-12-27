@@ -1,9 +1,9 @@
 use std::collections::HashSet;
 use std::fs;
 use std::io::Write;
-use std::path::{Path, PathBuf};
 #[cfg(any(has_embedded_espeak, test))]
 use std::path::Component;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -81,8 +81,9 @@ fn find_valid_embedded_runtime() -> Option<EspeakRuntime> {
 
 #[cfg(has_embedded_espeak)]
 fn extract_embedded_espeak_bundle() -> Result<EspeakRuntime, String> {
-    let install_dir = embedded_install_dir()
-        .ok_or_else(|| "Не удалось определить папку данных пользователя для eSpeak NG".to_string())?;
+    let install_dir = embedded_install_dir().ok_or_else(|| {
+        "Не удалось определить папку данных пользователя для eSpeak NG".to_string()
+    })?;
 
     if install_dir.exists() {
         let _ = fs::remove_dir_all(&install_dir);
@@ -205,9 +206,16 @@ fn extract_archive_bytes(archive_bytes: &[u8], destination_dir: &Path) -> Result
     Ok(())
 }
 
-#[cfg(all(has_embedded_espeak, embedded_espeak_is_zip, not(target_os = "windows")))]
+#[cfg(all(
+    has_embedded_espeak,
+    embedded_espeak_is_zip,
+    not(target_os = "windows")
+))]
 fn extract_archive_bytes(_archive_bytes: &[u8], _destination_dir: &Path) -> Result<(), String> {
-    Err("ZIP-бандл eSpeak NG поддерживается только на Windows; для Linux используйте .tar.gz".to_string())
+    Err(
+        "ZIP-бандл eSpeak NG поддерживается только на Windows; для Linux используйте .tar.gz"
+            .to_string(),
+    )
 }
 
 pub fn find_existing_espeak_runtime() -> Option<EspeakRuntime> {
@@ -225,34 +233,34 @@ pub fn find_existing_espeak_runtime() -> Option<EspeakRuntime> {
         }
     }
 
-    if let Some(install_dir) = embedded_install_dir() {
-        if let Some(binary_path) = find_binary_inside_dir(&install_dir) {
-            let data_parent_dir = resolve_data_parent_dir(&binary_path);
-            return Some(EspeakRuntime {
-                binary_path,
-                data_parent_dir,
-            });
-        }
+    if let Some(install_dir) = embedded_install_dir()
+        && let Some(binary_path) = find_binary_inside_dir(&install_dir)
+    {
+        let data_parent_dir = resolve_data_parent_dir(&binary_path);
+        return Some(EspeakRuntime {
+            binary_path,
+            data_parent_dir,
+        });
     }
 
-    if let Ok(current_exe) = std::env::current_exe() {
-        if let Some(exe_dir) = current_exe.parent() {
-            let beside_candidates = [
-                exe_dir.join(ESPEAK_BINARY_NAME),
-                exe_dir.join("espeak-ng").join(ESPEAK_BINARY_NAME),
-                exe_dir
-                    .join("espeak-ng")
-                    .join("bin")
-                    .join(ESPEAK_BINARY_NAME),
-            ];
-            for candidate in beside_candidates {
-                if is_runnable_binary(&candidate) {
-                    let data_parent_dir = resolve_data_parent_dir(&candidate);
-                    return Some(EspeakRuntime {
-                        binary_path: candidate,
-                        data_parent_dir,
-                    });
-                }
+    if let Ok(current_exe) = std::env::current_exe()
+        && let Some(exe_dir) = current_exe.parent()
+    {
+        let beside_candidates = [
+            exe_dir.join(ESPEAK_BINARY_NAME),
+            exe_dir.join("espeak-ng").join(ESPEAK_BINARY_NAME),
+            exe_dir
+                .join("espeak-ng")
+                .join("bin")
+                .join(ESPEAK_BINARY_NAME),
+        ];
+        for candidate in beside_candidates {
+            if is_runnable_binary(&candidate) {
+                let data_parent_dir = resolve_data_parent_dir(&candidate);
+                return Some(EspeakRuntime {
+                    binary_path: candidate,
+                    data_parent_dir,
+                });
             }
         }
     }
@@ -315,33 +323,29 @@ fn find_binary_inside_dir(root_dir: &Path) -> Option<PathBuf> {
             .join(ESPEAK_BINARY_NAME),
     ];
 
-    for candidate in direct_candidates {
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-
-    None
+    direct_candidates
+        .into_iter()
+        .find(|candidate| candidate.is_file())
 }
 
 fn is_runnable_binary(path: &Path) -> bool {
-    if !path.is_file() {
-        return false;
-    }
-
     #[cfg(unix)]
     {
+        if !path.is_file() {
+            return false;
+        }
+
         use std::os::unix::fs::PermissionsExt;
         let Ok(metadata) = fs::metadata(path) else {
             return false;
         };
         let mode = metadata.permissions().mode();
-        return (mode & 0o111) != 0;
+        (mode & 0o111) != 0
     }
 
     #[cfg(not(unix))]
     {
-        true
+        path.is_file()
     }
 }
 
@@ -378,12 +382,11 @@ fn resolve_data_parent_dir(binary_path: &Path) -> Option<PathBuf> {
 }
 
 pub fn load_espeak_voices() -> Vec<VoiceInfo> {
-    if let Some(runtime) = find_existing_espeak_runtime() {
-        if let Ok(system_voices) = query_voices_from_binary(&runtime) {
-            if !system_voices.is_empty() {
-                return system_voices;
-            }
-        }
+    if let Some(runtime) = find_existing_espeak_runtime()
+        && let Ok(system_voices) = query_voices_from_binary(&runtime)
+        && !system_voices.is_empty()
+    {
+        return system_voices;
     }
 
     builtin_espeak_voices()
@@ -391,7 +394,10 @@ pub fn load_espeak_voices() -> Vec<VoiceInfo> {
 
 fn query_voices_from_binary(runtime: &EspeakRuntime) -> Result<Vec<VoiceInfo>, String> {
     let mut command = build_espeak_command(runtime);
-    command.arg("--voices").stdout(Stdio::piped()).stderr(Stdio::piped());
+    command
+        .arg("--voices")
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
 
     let output = command
         .output()
@@ -489,7 +495,14 @@ fn append_popular_russian_variants(voices: &mut Vec<VoiceInfo>) {
 fn builtin_espeak_voices() -> Vec<VoiceInfo> {
     let entries = [
         ("ru", "Russian", "RU", "Russian", "", "M"),
-        ("ru+m3", "Russian (мужской мягкий)", "RU", "Russian", "", "M"),
+        (
+            "ru+m3",
+            "Russian (мужской мягкий)",
+            "RU",
+            "Russian",
+            "",
+            "M",
+        ),
         ("ru+f3", "Russian (женский)", "RU", "Russian", "", "F"),
         ("ru+whisper", "Russian (шёпот)", "RU", "Russian", "", ""),
         ("en-us", "English (US)", "US", "English", "American", "M"),
@@ -502,7 +515,14 @@ fn builtin_espeak_voices() -> Vec<VoiceInfo> {
         ("pl", "Polish", "PL", "Polish", "", "M"),
         ("tr", "Turkish", "TR", "Turkish", "", "M"),
         ("ja", "Japanese", "JP", "Japanese", "", "M"),
-        ("cmn", "Chinese (Mandarin)", "CN", "Chinese", "Mandarin", "M"),
+        (
+            "cmn",
+            "Chinese (Mandarin)",
+            "CN",
+            "Chinese",
+            "Mandarin",
+            "M",
+        ),
     ];
 
     entries
@@ -534,10 +554,18 @@ fn map_espeak_language(language_code: &str) -> (String, String, String) {
     let base_code = lower.split(['-', '+']).next().unwrap_or(lower.as_str());
 
     if lower.starts_with("en-us") {
-        return ("English".to_string(), "American".to_string(), "US".to_string());
+        return (
+            "English".to_string(),
+            "American".to_string(),
+            "US".to_string(),
+        );
     }
     if lower.starts_with("en-gb") {
-        return ("English".to_string(), "British".to_string(), "GB".to_string());
+        return (
+            "English".to_string(),
+            "British".to_string(),
+            "GB".to_string(),
+        );
     }
     if lower.starts_with("pt-br") {
         return (
@@ -577,11 +605,7 @@ fn map_espeak_language(language_code: &str) -> (String, String, String) {
         "th" => ("Thai".to_string(), String::new(), "TH".to_string()),
         "ja" => ("Japanese".to_string(), String::new(), "JP".to_string()),
         "ko" => ("Korean".to_string(), String::new(), "KR".to_string()),
-        "cmn" | "zh" | "yue" => (
-            "Chinese".to_string(),
-            String::new(),
-            "CN".to_string(),
-        ),
+        "cmn" | "zh" | "yue" => ("Chinese".to_string(), String::new(), "CN".to_string()),
         _ => (
             language_code.to_string(),
             String::new(),
@@ -609,8 +633,9 @@ pub fn synthesize_with_espeak(voice_id: &str, text: &str) -> Result<Vec<u8>, Str
         .unwrap_or(0);
     let sequence = TEMP_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
     let process_id = std::process::id();
-    let output_wav_path = std::env::temp_dir()
-        .join(format!("openspeech_espeak_{process_id}_{timestamp_nanos}_{sequence}.wav"));
+    let output_wav_path = std::env::temp_dir().join(format!(
+        "openspeech_espeak_{process_id}_{timestamp_nanos}_{sequence}.wav"
+    ));
 
     let mut command = build_espeak_command(&runtime);
     command
@@ -647,10 +672,7 @@ pub fn synthesize_with_espeak(voice_id: &str, text: &str) -> Result<Vec<u8>, Str
     if !output.status.success() {
         let _ = fs::remove_file(&output_wav_path);
         let stderr_text = String::from_utf8_lossy(&output.stderr);
-        let message = format!(
-            "eSpeak NG завершился с ошибкой: {}",
-            stderr_text.trim()
-        );
+        let message = format!("eSpeak NG завершился с ошибкой: {}", stderr_text.trim());
         logger::error(&message);
         return Err(message);
     }
@@ -672,10 +694,7 @@ pub fn synthesize_with_espeak(voice_id: &str, text: &str) -> Result<Vec<u8>, Str
         return Err(message);
     }
 
-    logger::info(format!(
-        "eSpeak NG завершил синтез: {} Б",
-        wav_bytes.len()
-    ));
+    logger::info(format!("eSpeak NG завершил синтез: {} Б", wav_bytes.len()));
     Ok(wav_bytes)
 }
 
@@ -748,9 +767,11 @@ Pty Language       Age/Gender VoiceName          File                 Other Lang
     fn builtin_espeak_voices_include_russian() {
         let voices = builtin_espeak_voices();
         assert!(voices.iter().any(|voice| voice.vid == "ru"));
-        assert!(voices
-            .iter()
-            .all(|voice| voice.provider == TtsProvider::EspeakNg));
+        assert!(
+            voices
+                .iter()
+                .all(|voice| voice.provider == TtsProvider::EspeakNg)
+        );
     }
 
     #[test]
@@ -765,11 +786,13 @@ Pty Language       Age/Gender VoiceName          File                 Other Lang
         if !cfg!(has_embedded_espeak) && find_existing_espeak_runtime().is_none() {
             return;
         }
-        let wav_bytes = synthesize_with_espeak("ru", "Привет, проверка.").expect("synthesis failed");
+        let wav_bytes =
+            synthesize_with_espeak("ru", "Привет, проверка.").expect("synthesis failed");
         assert!(wav_bytes.len() > 100);
         assert_eq!(&wav_bytes[0..4], b"RIFF");
         assert_eq!(&wav_bytes[8..12], b"WAVE");
-        let riff_size = u32::from_le_bytes([wav_bytes[4], wav_bytes[5], wav_bytes[6], wav_bytes[7]]);
+        let riff_size =
+            u32::from_le_bytes([wav_bytes[4], wav_bytes[5], wav_bytes[6], wav_bytes[7]]);
         assert_eq!(riff_size as usize, wav_bytes.len() - 8);
     }
 }
